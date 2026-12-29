@@ -17,7 +17,12 @@ export function parseMediaBody(body: string): ZenxMedia | null {
   if (!body.startsWith(MEDIA_PREFIX)) return null;
   try {
     const value = JSON.parse(body.slice(MEDIA_PREFIX.length)) as ZenxMedia;
-    return value?.path && ['image', 'video', 'file', 'voice', 'circle'].includes(value.kind) ? value : null;
+    const parts = typeof value?.path === 'string' ? value.path.split('/') : [];
+    const validPath = parts.length === 3 && parts.every(part => part.length > 0 && part !== '.' && part !== '..');
+    const validSize = Number.isSafeInteger(value?.size) && value.size >= 1 && value.size <= 50 * 1024 * 1024;
+    const validName = typeof value?.name === 'string' && value.name.length > 0 && value.name.length <= 120;
+    const validMime = typeof value?.mime === 'string' && value.mime.length > 0 && value.mime.length <= 120;
+    return validPath && validSize && validName && validMime && ['image', 'video', 'file', 'voice', 'circle'].includes(value.kind) ? value : null;
   } catch { return null; }
 }
 
