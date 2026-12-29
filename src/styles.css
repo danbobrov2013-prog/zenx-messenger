@@ -520,3 +520,6 @@ button:disabled{cursor:not-allowed}
 .theme-light .reply-composer{background:#f4f1ff;border-color:#ddd6fa;color:#6554bf}
 @media(max-width:720px){.reaction-picker{max-width:calc(100vw - 50px);flex-wrap:wrap}.reply-composer{margin-left:8px;margin-right:8px}}
 @media(prefers-reduced-motion:reduce){.reaction-chip,.reaction-add{transition:none}}
+
+/* ZENX live presence and typing */
+.presence-label{display:inline-flex;align-items:center;gap:6px;color:var(--muted,#8992aa)!important;transition:color .2s}.presence-label.online{color:#4bd6a4!important}.presence-label.online:before{content:"";width:7px;height:7px;border-radius:50%;background:#4bd6a4;box-shadow:0 0 10px #4bd6a477}.presence-label:has(+ *){min-height:14px}
