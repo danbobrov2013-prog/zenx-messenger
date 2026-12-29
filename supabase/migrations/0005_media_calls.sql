@@ -1,21 +1,11 @@
 -- ZENX MESSENGER media storage and private call signaling
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
-  'chat-media', 'chat-media', false, 52428800,
-  array[
-    'image/jpeg','image/png','image/webp','image/gif',
-    'video/mp4','video/webm','audio/webm','audio/ogg','audio/mp4','audio/mpeg',
-    'application/pdf','text/plain','application/zip','application/octet-stream',
-    'application/msword','application/vnd.ms-excel','application/vnd.ms-powerpoint',
-    'text/csv',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-  ]
+  'chat-media', 'chat-media', false, 52428800, null
 )
 on conflict (id) do update
 set public = false, file_size_limit = excluded.file_size_limit,
-    allowed_mime_types = excluded.allowed_mime_types;
+    allowed_mime_types = null;
 
 drop policy if exists "ZENX members can read chat media" on storage.objects;
 create policy "ZENX members can read chat media"
