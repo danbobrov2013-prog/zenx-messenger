@@ -99,3 +99,5 @@
 @media(hover:hover){.gift-item:hover .gift-3d-box{animation-duration:1.2s;transform:rotateX(-4deg) rotateY(18deg) scale(1.12)}}
 .reduced-motion *, .reduced-motion *::before, .reduced-motion *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
 .compact-mode .chat-row{padding-top:8px;padding-bottom:8px;min-height:58px}.compact-mode .messages{gap:7px}.compact-mode .bubble{padding:9px 12px}
+
+.gift-3d-canvas{display:block;width:112px;height:92px;max-width:100%;pointer-events:none;filter:drop-shadow(0 8px 10px #0005)}
