@@ -23,7 +23,7 @@
     "three": "^0.180.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.4.3",
+    "@capacitor/cli": "^9.2.1",
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "@types/three": "^0.180.0"
