@@ -215,7 +215,7 @@ export default function App() {
   const [giftNote, setGiftNote] = useState('');
   const [giftBusy, setGiftBusy] = useState(false);
   const [giftInventory, setGiftInventory] = useState<GiftInventoryItem[]>([]);
-  const [giftStoreTab, setGiftStoreTab] = useState<'shop' | 'inventory'>('shop');
+  const [giftStoreTab, setGiftStoreTab] = useState<'shop' | 'inventory' | 'achievements'>('shop');
   const [giftRarityFilter, setGiftRarityFilter] = useState<'all' | GiftRarityKey>('all');
   const [achievementClaims, setAchievementClaims] = useState<AchievementClaim[]>([]);
   const [achievementStats, setAchievementStats] = useState<AchievementStats>({messages:0,chats:0,giftsSent:0,giftKinds:0});
