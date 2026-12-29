@@ -464,3 +464,25 @@ button:disabled{cursor:not-allowed}
  .bottom-nav button{font-weight:800}
  .settings-heading-meta>span{font-size:9px}
 }
+
+/* Light theme parity for the refreshed components */
+.theme-light{color-scheme:light}
+.theme-light .rail{background:#ffffff;border-color:#e1e5ee}
+.theme-light .bottom-nav{background:#ffffffed;border-color:#e1e5ee;box-shadow:0 -8px 24px #17223a12}
+.theme-light .bottom-nav button{color:#737c91}
+.theme-light .bottom-nav button.active{color:#5d4bcf;background:#eeeaff;border-color:#dcd5ff}
+.theme-light .chat-filter-tabs button{border-color:#e0e3ed;background:#f5f6fa;color:#707a91}
+.theme-light .chat-filter-tabs button span{background:#e9ebf2;color:#626d84}
+.theme-light .chat-filter-tabs button.active{border-color:#c8bfff;background:#eeeaff;color:#5c4bc9}
+.theme-light .chat-filter-tabs button.active span{background:#ded7ff;color:#5745c4}
+.theme-light .chat-row-wrap:hover{background:#f1f2f8;border-color:#e4e5ef}
+.theme-light .chat-row-wrap.is-pinned .chat-row{background:linear-gradient(105deg,#eeeaff,transparent 75%)}
+.theme-light .chat-top time,.theme-light .chat-bottom span{color:#758098}
+.theme-light .chat-pin-button{color:#7c739f}
+.theme-light .chat-pin-button[aria-pressed="true"]{background:#eeeaff;color:#5c4bc9;border-color:#d9d1ff}
+.theme-light .settings-heading-meta>span{color:#69748b}
+.theme-light .settings-heading-meta>b{background:#eeeaff;color:#5948c6;border-color:#d9d1ff}
+.theme-light .message-tools button{background:#f5f3ff;border-color:#dcd6f4;color:#6656c4}
+.theme-light .message-tools button:hover{background:#eae5ff;color:#4938b5}
+.theme-light .details{background:#fff;border-color:#e1e5ee}
+.theme-light .detail-card{background:#f1edff;border-color:#dcd4ff;color:#6452c9}
