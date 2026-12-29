@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
@@ -9,6 +10,72 @@ type Message = { id: number; conversation_id: string; sender_id: string; body: s
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
 const giftFallback: GiftItem[] = [{code:'spark',title:'Іскра',emoji:'✨',price:5},{code:'heart',title:'Серце',emoji:'💜',price:10},{code:'flower',title:'Квітка',emoji:'🌷',price:15},{code:'star',title:'Зірка',emoji:'⭐',price:20},{code:'rocket',title:'Ракета',emoji:'🚀',price:35},{code:'crown',title:'Корона',emoji:'👑',price:50}];
+
+
+function Gift3D({ item, reducedMotion }: { item: GiftItem; reducedMotion: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+    camera.position.set(2.8, 2.1, 3.8);
+    camera.lookAt(0, 0.05, 0);
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(112, 92, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+    const key = new THREE.DirectionalLight(0xffffff, 3.2);
+    key.position.set(3, 5, 4); scene.add(key);
+    const rim = new THREE.PointLight(0x8c78ff, 5, 8);
+    rim.position.set(-3, 1, -2); scene.add(rim);
+    const palette: Record<string, [number, number, number]> = {
+      spark: [0x9b72ff,0x633ad0,0xe0d2ff], heart: [0xf06ca4,0xa92c68,0xffd0e4],
+      flower: [0xf1b45b,0xa96a2f,0xffe2a2], star: [0xf4ca4e,0xa77a1c,0xfff0ad],
+      rocket: [0x55bde8,0x2865b0,0xb6edff], crown: [0xe5b94a,0x9c6d19,0xffe9a1]
+    };
+    const [main, dark, ribbon] = palette[item.code] || palette.spark;
+    const group = new THREE.Group(); scene.add(group);
+    const bodyMat = new THREE.MeshPhysicalMaterial({color:main,metalness:.38,roughness:.24,clearcoat:1,clearcoatRoughness:.12});
+    const sideMat = new THREE.MeshPhysicalMaterial({color:dark,metalness:.42,roughness:.28,clearcoat:.8});
+    const ribbonMat = new THREE.MeshPhysicalMaterial({color:ribbon,metalness:.72,roughness:.2,clearcoat:1});
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.18,.82,.9),bodyMat); body.position.y=-.12; group.add(body);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.28,.2,1),sideMat); lid.position.y=.4; group.add(lid);
+    const frontRibbon = new THREE.Mesh(new THREE.BoxGeometry(.16,.84,.925),ribbonMat); frontRibbon.position.set(0,-.11,.015); group.add(frontRibbon);
+    const topRibbon = new THREE.Mesh(new THREE.BoxGeometry(.16,.025,1.01),ribbonMat); topRibbon.position.set(0,.515,0); group.add(topRibbon);
+    const crossRibbon = new THREE.Mesh(new THREE.BoxGeometry(1.2,.14,.92),ribbonMat); crossRibbon.position.set(0,.01,.01); group.add(crossRibbon);
+    const bowLeft = new THREE.Mesh(new THREE.TorusGeometry(.2,.055,12,28,Math.PI*1.75),ribbonMat);
+    bowLeft.position.set(-.16,.57,0); bowLeft.rotation.set(.2,0,.55); group.add(bowLeft);
+    const bowRight = bowLeft.clone(); bowRight.position.x=.16; bowRight.rotation.z=-.55; group.add(bowRight);
+    const bowCenter = new THREE.Mesh(new THREE.SphereGeometry(.105,20,16),ribbonMat); bowCenter.position.set(0,.59,.02); group.add(bowCenter);
+    const resize = () => {
+      const width = Math.max(1, canvas.clientWidth || 112);
+      const height = Math.max(1, canvas.clientHeight || 92);
+      renderer.setSize(width,height,false); camera.aspect=width/height; camera.updateProjectionMatrix();
+    };
+    resize();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    observer?.observe(canvas);
+    let frame = 0;
+    const animate = () => {
+      if (!reducedMotion) { group.rotation.y = Math.sin(performance.now()*.00055)*.22; group.position.y = Math.sin(performance.now()*.0017)*.045; }
+      renderer.render(scene,camera);
+      if (!reducedMotion) frame = requestAnimationFrame(animate);
+    };
+    animate();
+    return () => {
+      cancelAnimationFrame(frame); observer?.disconnect();
+      group.traverse(object => {
+        if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials=Array.isArray(object.material)?object.material:[object.material]; materials.forEach(material=>material.dispose()); }
+      });
+      renderer.dispose();
+    };
+  }, [item.code, reducedMotion]);
+  return <canvas ref={canvasRef} className="gift-3d-canvas" aria-label={item.title} />;
+}
 
 const playUiSound = (kind: 'message' | 'gift' = 'message') => {
   try {
@@ -322,7 +389,7 @@ export default function App() {
       <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}><Settings size={20}/><span>Налаштування</span></button>
       <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => setActiveTab('profile')}><UserCircle size={20}/><span>Профіль</span></button>
     </nav>
-    {giftOpen && <div className="modal-backdrop" onClick={() => setGiftOpen(false)}><section className="people-modal gift-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX GIFT STORE</div><h2>Надіслати подарунок</h2></div><button className="icon-btn" onClick={() => setGiftOpen(false)}>×</button></header><div className="gift-balance">✨ Баланс: <b>{walletCoins ?? '—'} ZENX Coins</b></div>{walletCoins === null && <p className="gift-unavailable">Модуль подарунків очікує активації в базі даних. Після застосування міграції гаманець стане доступним.</p>}<div className="gift-grid">{giftCatalog.map(item => <button key={item.code} className="gift-item" disabled={giftBusy || walletCoins === null || walletCoins < item.price} onClick={() => void sendGift(item)}><div className={`gift-3d gift-3d-${item.code}`} aria-hidden="true"><div className="gift-3d-shadow"/><div className="gift-3d-box"><div className="gift-face gift-front"><span>{item.emoji}</span></div><div className="gift-face gift-side"/><div className="gift-face gift-top"/><div className="gift-ribbon gift-ribbon-v"/><div className="gift-ribbon gift-ribbon-h"/></div></div><b>{item.title}</b><small>{item.price} coins</small></button>)}</div><label className="auth-field gift-note"><span>Побажання (необов’язково)</span><div className="auth-input-wrap"><input value={giftNote} onChange={e => setGiftNote(e.target.value)} maxLength={120} placeholder="Додай коротке повідомлення…"/></div></label></section></div>}
+    {giftOpen && <div className="modal-backdrop" onClick={() => setGiftOpen(false)}><section className="people-modal gift-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX GIFT STORE</div><h2>Надіслати подарунок</h2></div><button className="icon-btn" onClick={() => setGiftOpen(false)}>×</button></header><div className="gift-balance">✨ Баланс: <b>{walletCoins ?? '—'} ZENX Coins</b></div>{walletCoins === null && <p className="gift-unavailable">Модуль подарунків очікує активації в базі даних. Після застосування міграції гаманець стане доступним.</p>}<div className="gift-grid">{giftCatalog.map(item => <button key={item.code} className="gift-item" disabled={giftBusy || walletCoins === null || walletCoins < item.price} onClick={() => void sendGift(item)}><Gift3D item={item} reducedMotion={reducedMotion}/><b>{item.title}</b><small>{item.price} coins</small></button>)}</div><label className="auth-field gift-note"><span>Побажання (необов’язково)</span><div className="auth-input-wrap"><input value={giftNote} onChange={e => setGiftNote(e.target.value)} maxLength={120} placeholder="Додай коротке повідомлення…"/></div></label></section></div>}
     {showPeople && <div className="modal-backdrop" onClick={() => setShowPeople(false)}><section className="people-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX NETWORK</div><h2>Знайти людей</h2></div><button className="icon-btn" onClick={() => setShowPeople(false)}>×</button></header><div className="people-list">{people.map(person => <div className="person-row" key={person.id}><div className="avatar">{initials(person.display_name)}</div><div><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)} disabled={busy}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів.</div>}</div></section></div>}
   </div>;
 }
