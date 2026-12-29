@@ -323,9 +323,10 @@ export default function App() {
   }, [session?.user?.id, loadChats]);
 
   useEffect(() => {
-    if (!supabase || !session?.user.id) return;
+    const client = supabase;
+    if (!client || !session?.user.id) return;
     const userId = session.user.id;
-    const channel = supabase.channel(`zenx-incoming-calls-${userId}`)
+    const channel = client.channel(`zenx-incoming-calls-${userId}`)
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
@@ -339,7 +340,7 @@ export default function App() {
         setMobileChat(true);
       })
       .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    return () => { void client.removeChannel(channel); };
   }, [session?.user.id]);
 
   useEffect(() => { localStorage.setItem('zenx-theme', theme); }, [theme]);
