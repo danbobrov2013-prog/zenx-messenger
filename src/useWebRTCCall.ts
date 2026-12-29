@@ -29,6 +29,8 @@ export function useWebRTCCall(
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const cursorRef = useRef(new Date(Date.now() - 3000).toISOString());
   const busyRef = useRef(false);
+  const statusRef = useRef<CallStatus>(status);
+  useEffect(() => { statusRef.current = status; }, [status]);
 
   const sendSignal = useCallback(async (event_type: SignalRow['event_type'], payload: Record<string, any> = {}) => {
     if (!client || !userId || !conversationId || !recipientId) return;
@@ -148,12 +150,12 @@ export function useWebRTCCall(
       if (!active || error || !data?.length) return;
       for (const raw of data as SignalRow[]) {
         if (raw.created_at > cursorRef.current) cursorRef.current = raw.created_at;
-        if (raw.event_type === 'offer' && status === 'idle') {
+        if (raw.event_type === 'offer' && statusRef.current === 'idle') {
           pendingOfferRef.current = raw;
           setCallerId(raw.sender_id);
           setVideoEnabled(Boolean(raw.payload.video));
           setStatus('incoming');
-        } else if (raw.event_type === 'answer' && peerRef.current && status === 'calling') {
+        } else if (raw.event_type === 'answer' && peerRef.current && statusRef.current === 'calling') {
           await peerRef.current.setRemoteDescription(new RTCSessionDescription(raw.payload.sdp));
           for (const candidate of pendingIceRef.current) await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
           pendingIceRef.current = [];
@@ -170,7 +172,7 @@ export function useWebRTCCall(
     void poll();
     const timer = window.setInterval(() => { void poll(); }, 900);
     return () => { active = false; window.clearInterval(timer); stopMedia(); };
-  }, [client, userId, conversationId, recipientId, status, stopMedia]);
+  }, [client, userId, conversationId, recipientId, stopMedia]);
 
   return { status, videoEnabled, localStream, remoteStream, callerId, startCall, acceptCall, endCall };
 }
