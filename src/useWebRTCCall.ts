@@ -81,7 +81,7 @@ export function useWebRTCCall(
   }, [sendSignal]);
 
   const startCall = useCallback(async (withVideo: boolean) => {
-    if (!client || !userId || !conversationId || !recipientId || busyRef.current) return;
+    if (!client || !userId || !conversationId || !recipientId || busyRef.current || statusRef.current !== 'idle') return;
     if (!navigator.mediaDevices?.getUserMedia) { setStatus('ended'); return; }
     busyRef.current = true;
     try {
