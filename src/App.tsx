@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null };
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string };
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
+type GiftItem = { code: string; title: string; emoji: string; price: number };
+const giftFallback: GiftItem[] = [{code:'spark',title:'Іскра',emoji:'✨',price:5},{code:'heart',title:'Серце',emoji:'💜',price:10},{code:'flower',title:'Квітка',emoji:'🌷',price:15},{code:'star',title:'Зірка',emoji:'⭐',price:20},{code:'rocket',title:'Ракета',emoji:'🚀',price:35},{code:'crown',title:'Корона',emoji:'👑',price:50}];
 
 const initials = (name: string) => name.trim().slice(0, 1).toUpperCase() || 'Z';
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -37,6 +39,12 @@ export default function App() {
   const [profileUsername, setProfileUsername] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem('zenx-notifications') !== 'off');
+  const [giftOpen, setGiftOpen] = useState(false);
+  const [giftCatalog, setGiftCatalog] = useState<GiftItem[]>(giftFallback);
+  const [walletCoins, setWalletCoins] = useState<number | null>(null);
+  const [receivedGifts, setReceivedGifts] = useState(0);
+  const [giftNote, setGiftNote] = useState('');
+  const [giftBusy, setGiftBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
@@ -65,6 +73,40 @@ export default function App() {
   }, [session?.user?.id]);
 
   useEffect(() => { if (session) loadChats(); else { setChats([]); setActiveId(null); } }, [session, loadChats]);
+
+  useEffect(() => {
+    if (!supabase || !session?.user.id) return;
+    let alive = true;
+    Promise.all([
+      supabase.from('wallets').select('coins').eq('user_id', session.user.id).maybeSingle(),
+      supabase.from('user_gifts').select('id', { count: 'exact', head: true }).eq('recipient_id', session.user.id),
+      supabase.from('gift_catalog').select('code,title,emoji,price').eq('active', true).order('price'),
+    ]).then(([wallet, gifts, catalog]) => {
+      if (!alive) return;
+      if (!wallet.error && wallet.data) setWalletCoins(wallet.data.coins);
+      if (!gifts.error) setReceivedGifts(gifts.count ?? 0);
+      if (!catalog.error && catalog.data?.length) setGiftCatalog(catalog.data as GiftItem[]);
+    });
+    return () => { alive = false; };
+  }, [session?.user.id]);
+
+  async function sendGift(item: GiftItem) {
+    if (!supabase || !current || !session?.user.id) return;
+    setGiftBusy(true); setNotice('');
+    const { error } = await supabase.rpc('send_gift', {
+      p_conversation_id: current.id,
+      p_gift_code: item.code,
+      p_note: giftNote.trim() || null,
+    });
+    if (error) setNotice(error.message);
+    else {
+      setNotice('Подарунок «' + item.title + '» надіслано!');
+      setGiftNote(''); setGiftOpen(false);
+      const { data } = await supabase.from('wallets').select('coins').eq('user_id', session.user.id).maybeSingle();
+      if (data) setWalletCoins(data.coins);
+    }
+    setGiftBusy(false);
+  }
 
   useEffect(() => {
     if (!supabase || !session?.user.id) return;
@@ -228,7 +270,7 @@ export default function App() {
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
-        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>Захищений чат ZENX</span></div><div className="header-actions"><button className="icon-btn" onClick={openPeople}><Users/></button></div></header>
+        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>Захищений чат ZENX</span></div><div className="header-actions">{current.kind === "direct" && <button className="icon-btn gift-action" onClick={() => setGiftOpen(true)} aria-label="Подарувати"><Gift/></button>}<button className="icon-btn" onClick={openPeople}><Users/></button></div></header>
         <div className="messages"><div className="date-pill">ZENX MESSENGER</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''}`}><div className="bubble">{message.body}<div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div></div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">Це початок вашої розмови. Напиши перше повідомлення.</div>}</div>
         <div className="composer-wrap"><form className="composer" onSubmit={sendMessage}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Написати повідомлення…" maxLength={10000}/><button className="send" disabled={!draft.trim()}><Send size={17}/></button></form><div className="hint"><ShieldCheck size={12}/> Повідомлення синхронізуються через Supabase Realtime</div></div>
       </> : <div className="welcome"><div className="auth-brand"><Atom size={36}/></div><h2>ZENX MESSENGER</h2><p>Обери чат або знайди контакт, щоб почати спілкування.</p><button className="auth-submit" onClick={openPeople}>Знайти людей</button></div>}
@@ -238,7 +280,7 @@ export default function App() {
       <button className={`theme-card midnight-preview ${theme === 'midnight' ? 'active' : ''}`} onClick={() => setTheme('midnight')}><span className="theme-swatch"><i/><i/><i/></span><b>Midnight</b><small>Глибокий синій</small>{theme === 'midnight' && <Check size={16}/>}</button>
       <button className={`theme-card dark-preview ${theme === 'dark' ? 'active' : ''}`} onClick={() => setTheme('dark')}><span className="theme-swatch"><i/><i/><i/></span><b>Classic Dark</b><small>Стриманий темний</small>{theme === 'dark' && <Check size={16}/>}</button>
       <button className={`theme-card light-preview ${theme === 'light' ? 'active' : ''}`} onClick={() => setTheme('light')}><span className="theme-swatch"><i/><i/><i/></span><b>Light</b><small>Світлий мінімалізм</small>{theme === 'light' && <Check size={16}/>}</button>
-      </div></section><section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Сповіщення</b><span>Локальна настройка інтерфейсу</span></div></div><div className="settings-row"><span>Сповіщення в інтерфейсі</span><button type="button" className={`toggle-switch ${notificationsEnabled ? 'on' : ''}`} role="switch" aria-checked={notificationsEnabled} onClick={toggleNotifications}><i/></button></div><div className="settings-row"><span>Синхронізація повідомлень</span><strong>Увімкнено</strong></div><div className="settings-row"><span>Версія застосунку</span><strong>1.1.0</strong></div></section></main> : <main className="tab-screen profile-screen"><header className="tab-heading"><div className="eyebrow">ZENX ACCOUNT</div><h1>Профіль</h1><p>Твій обліковий запис ZENX.</p></header><div className="profile-card"><div className="profile-large">{initials(profile?.display_name ?? session.user.email ?? 'Z')}</div><h2>{profile?.display_name ?? 'Завантаження профілю…'}</h2><span>{session.user.email}</span><div className="profile-id">ZENX ID · @{profile?.username ?? '...'}</div><div className="profile-status"><span className="pulse"/> Акаунт активний</div></div><form className="settings-section profile-edit" onSubmit={saveProfile}><div className="settings-title"><UserRound size={18}/><div><b>Редагувати профіль</b><span>Ім’я та унікальний ZENX ID</span></div></div><label className="auth-field"><span>Відображуване ім’я</span><div className="auth-input-wrap"><input value={profileName} onChange={e => setProfileName(e.target.value)} maxLength={60} placeholder="Твоє ім’я"/></div></label><label className="auth-field"><span>ZENX ID</span><div className="auth-input-wrap"><span className="username-prefix">@</span><input value={profileUsername} onChange={e => setProfileUsername(e.target.value)} maxLength={24} placeholder="username"/></div></label><button className="profile-save" disabled={profileBusy || !profile}>{profileBusy ? 'Зберігаємо…' : 'Зберегти зміни'}</button></form><section className="settings-section"><div className="settings-row"><span><Lock size={16}/> Захист облікового запису</span><strong>Supabase Auth</strong></div><button className="logout-row" onClick={signOut}><LogOut size={17}/> Вийти з акаунта <ChevronRight size={17}/></button></section></main>}
+      </div></section><section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Сповіщення</b><span>Локальна настройка інтерфейсу</span></div></div><div className="settings-row"><span>Сповіщення в інтерфейсі</span><button type="button" className={`toggle-switch ${notificationsEnabled ? 'on' : ''}`} role="switch" aria-checked={notificationsEnabled} onClick={toggleNotifications}><i/></button></div><div className="settings-row"><span>Синхронізація повідомлень</span><strong>Увімкнено</strong></div><div className="settings-row"><span>Версія застосунку</span><strong>1.1.0</strong></div></section></main> : <main className="tab-screen profile-screen"><header className="tab-heading"><div className="eyebrow">ZENX ACCOUNT</div><h1>Профіль</h1><p>Твій обліковий запис ZENX.</p></header><div className="profile-card"><div className="profile-large">{initials(profile?.display_name ?? session.user.email ?? 'Z')}</div><h2>{profile?.display_name ?? 'Завантаження профілю…'}</h2><span>{session.user.email}</span><div className="profile-id">ZENX ID · @{profile?.username ?? '...'}</div><div className="profile-status"><span className="pulse"/> Акаунт активний</div></div><section className="settings-section gift-wallet"><div className="settings-title"><Gift size={18}/><div><b>Подарунки ZENX</b><span>Даруй враження у приватних чатах</span></div></div><div className="gift-wallet-stats"><div><strong>{walletCoins ?? "—"}</strong><span>ZENX Coins</span></div><div><strong>{receivedGifts}</strong><span>Отримано подарунків</span></div></div><p>На старті кожного акаунта нараховується 100 безкоштовних монет. Вони не мають грошової вартості.</p></section><form className="settings-section profile-edit" onSubmit={saveProfile}><div className="settings-title"><UserRound size={18}/><div><b>Редагувати профіль</b><span>Ім’я та унікальний ZENX ID</span></div></div><label className="auth-field"><span>Відображуване ім’я</span><div className="auth-input-wrap"><input value={profileName} onChange={e => setProfileName(e.target.value)} maxLength={60} placeholder="Твоє ім’я"/></div></label><label className="auth-field"><span>ZENX ID</span><div className="auth-input-wrap"><span className="username-prefix">@</span><input value={profileUsername} onChange={e => setProfileUsername(e.target.value)} maxLength={24} placeholder="username"/></div></label><button className="profile-save" disabled={profileBusy || !profile}>{profileBusy ? 'Зберігаємо…' : 'Зберегти зміни'}</button></form><section className="settings-section"><div className="settings-row"><span><Lock size={16}/> Захист облікового запису</span><strong>Supabase Auth</strong></div><button className="logout-row" onClick={signOut}><LogOut size={17}/> Вийти з акаунта <ChevronRight size={17}/></button></section></main>}
     <aside className="details"><div className="detail-top"><span>ОБЛІКОВИЙ ЗАПИС</span><button className="icon-btn" onClick={() => setActiveTab('profile')}><UserCircle size={17}/></button></div><div className="detail-avatar">{initials(session.user.email ?? 'Z')}</div><h2>{session.user.email}</h2><p>ZENX ID · {session.user.id.slice(0, 8)}</p><div className="online-label">● Авторизовано</div><div className="detail-section"><b>Безпека</b><div className="info-item"><span>Сесія</span><strong>Активна</strong></div><div className="info-item"><span>Сховище</span><strong>Supabase</strong></div></div><div className="detail-card"><ShieldCheck size={18}/><div><b>ZENX Shield</b><span>Доступ контролюється RLS</span></div></div></aside>
     <nav className="bottom-nav">
       <button className={activeTab === 'chats' ? 'active' : ''} onClick={() => {setActiveTab('chats');setMobileChat(false);}}><MessageCircle size={20}/><span>Чати</span></button>
@@ -246,6 +288,7 @@ export default function App() {
       <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}><Settings size={20}/><span>Налаштування</span></button>
       <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => setActiveTab('profile')}><UserCircle size={20}/><span>Профіль</span></button>
     </nav>
+    {giftOpen && <div className="modal-backdrop" onClick={() => setGiftOpen(false)}><section className="people-modal gift-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX GIFT STORE</div><h2>Надіслати подарунок</h2></div><button className="icon-btn" onClick={() => setGiftOpen(false)}>×</button></header><div className="gift-balance">✨ Баланс: <b>{walletCoins ?? '—'} ZENX Coins</b></div>{walletCoins === null && <p className="gift-unavailable">Модуль подарунків очікує активації в базі даних. Після застосування міграції гаманець стане доступним.</p>}<div className="gift-grid">{giftCatalog.map(item => <button key={item.code} className="gift-item" disabled={giftBusy || walletCoins === null || walletCoins < item.price} onClick={() => void sendGift(item)}><span>{item.emoji}</span><b>{item.title}</b><small>{item.price} coins</small></button>)}</div><label className="auth-field gift-note"><span>Побажання (необов’язково)</span><div className="auth-input-wrap"><input value={giftNote} onChange={e => setGiftNote(e.target.value)} maxLength={120} placeholder="Додай коротке повідомлення…"/></div></label></section></div>}
     {showPeople && <div className="modal-backdrop" onClick={() => setShowPeople(false)}><section className="people-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX NETWORK</div><h2>Знайти людей</h2></div><button className="icon-btn" onClick={() => setShowPeople(false)}>×</button></header><div className="people-list">{people.map(person => <div className="person-row" key={person.id}><div className="avatar">{initials(person.display_name)}</div><div><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)} disabled={busy}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів.</div>}</div></section></div>}
   </div>;
 }
