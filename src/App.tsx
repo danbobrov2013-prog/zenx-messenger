@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, SlidersHorizontal, Info } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, SlidersHorizontal, Info, Reply, SmilePlus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
 import { useWebRTCCall } from './useWebRTCCall';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
-type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string };
+type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to_message_id?: number | null };
+type MessageReaction = { id: number; message_id: number; conversation_id: string; user_id: string; emoji: string };
+const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','🎉'];
 type SavedMessage = { id: string; message_id: number; created_at: string; message: Message };
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
@@ -120,6 +122,10 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
+  const [replyTarget, setReplyTarget] = useState<Message | null>(null);
+  const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
+  const [reactionPickerFor, setReactionPickerFor] = useState<number | null>(null);
+  const [reactionBusyKey, setReactionBusyKey] = useState<string | null>(null);
   const [people, setPeople] = useState<Profile[]>([]);
   const [showPeople, setShowPeople] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -192,7 +198,7 @@ export default function App() {
     if (!supabase || !session?.user) return;
     setBusy(true);
     const { data, error } = await supabase.from('conversations')
-      .select('id,kind,title,created_at,conversation_members(user_id,profiles(id,username,display_name,avatar_url)),messages(id,conversation_id,sender_id,body,created_at)')
+      .select('id,kind,title,created_at,conversation_members(user_id,profiles(id,username,display_name,avatar_url)),messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id)')
       .order('created_at', { ascending: false });
     if (error) setNotice(error.message);
     else {
@@ -213,7 +219,7 @@ export default function App() {
     if (!supabase || !session?.user.id) { setSavedMessages([]); return; }
     let alive = true;
     supabase.from('saved_messages')
-      .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at)')
+      .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id)')
       .order('created_at', { ascending: false })
       .limit(200)
       .then(({ data, error }) => {
@@ -233,7 +239,7 @@ export default function App() {
     const channel = client.channel(`zenx-saved-messages-${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'saved_messages', filter: `user_id=eq.${userId}` }, async () => {
         const { data, error } = await client.from('saved_messages')
-          .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at)')
+          .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id)')
           .order('created_at', { ascending: false }).limit(200);
         if (!error) setSavedMessages((data ?? []).filter((row: any) => row.messages).map((row: any) => ({
           id: row.id, message_id: row.message_id, created_at: row.created_at, message: row.messages as Message,
@@ -411,6 +417,28 @@ export default function App() {
     return () => window.cancelAnimationFrame(frame);
   }, [activeTab, activeId, jumpMessageId, chats]);
 
+  useEffect(() => {
+    setReplyTarget(null);
+    setReactionPickerFor(null);
+  }, [activeId]);
+
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    const conversationId = current?.kind !== 'saved' ? current?.id : null;
+    if (!client || !userId || !conversationId) { setMessageReactions([]); return; }
+    let alive = true;
+    const refresh = async () => {
+      const { data, error } = await client.from('message_reactions').select('id,message_id,conversation_id,user_id,emoji').eq('conversation_id', conversationId);
+      if (alive && !error) setMessageReactions((data ?? []) as MessageReaction[]);
+    };
+    void refresh();
+    const channel = client.channel(`zenx-reactions-${conversationId}-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions', filter: `conversation_id=eq.${conversationId}` }, () => { void refresh(); })
+      .subscribe();
+    return () => { alive = false; void client.removeChannel(channel); };
+  }, [session?.user.id, current?.id, current?.kind]);
+
   const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
 
   useEffect(() => {
@@ -510,7 +538,7 @@ export default function App() {
     const { data, error } = await supabase.from('messages')
       .update({ body, edited_at: new Date().toISOString() })
       .eq('id', editingMessageId).eq('sender_id', session.user.id)
-      .select('id,conversation_id,sender_id,body,created_at').single();
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
     if (error) setNotice(error.message);
     else {
       setChats(existing => existing.map(chat => ({ ...chat, messages: chat.messages.map(message => message.id === editingMessageId ? data as Message : message) })));
@@ -599,7 +627,7 @@ export default function App() {
     const media = { kind, path, name, mime, size: file.size, duration };
     const { data, error } = await supabase.from('messages')
       .insert({ conversation_id: current.id, sender_id: session.user.id, body: MEDIA_PREFIX + JSON.stringify(media) })
-      .select('id,conversation_id,sender_id,body,created_at').single();
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
     if (error) {
       await supabase.storage.from('chat-media').remove([path]);
       setNotice(error.message);
@@ -667,16 +695,33 @@ export default function App() {
     }
   }
 
+  async function toggleReaction(message: Message, emoji: string) {
+    if (!supabase || !session?.user.id) return;
+    const key = `${message.id}:${emoji}`;
+    if (reactionBusyKey) return;
+    setReactionBusyKey(key);
+    const existing = messageReactions.find(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji);
+    if (existing) {
+      const { error } = await supabase.from('message_reactions').delete().eq('id', existing.id).eq('user_id', session.user.id);
+      if (error) setNotice(error.message); else setMessageReactions(items => items.filter(item => item.id !== existing.id));
+    } else {
+      const { data, error } = await supabase.from('message_reactions').insert({ message_id: message.id, conversation_id: message.conversation_id, user_id: session.user.id, emoji }).select('id,message_id,conversation_id,user_id,emoji').single();
+      if (error) setNotice(error.message);
+      else setMessageReactions(items => [...items.filter(item => !(item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji)), data as MessageReaction]);
+    }
+    setReactionBusyKey(null);
+  }
   async function sendMessage(event?: React.FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
     if (!body || !current || current.kind === 'saved' || !supabase || !session?.user) return;
     setDraft('');
     const { data, error } = await supabase.from('messages')
-      .insert({ conversation_id: current.id, sender_id: session.user.id, body })
-      .select('id,conversation_id,sender_id,body,created_at').single();
+      .insert({ conversation_id: current.id, sender_id: session.user.id, body, reply_to_message_id: replyTarget?.id ?? null })
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
     if (error) { setDraft(body); setNotice(error.message); }
     else {
+      setReplyTarget(null);
       setChats(existing => existing.map(chat => chat.id === current.id && !chat.messages.some(m => m.id === data.id)
         ? { ...chat, messages: [...chat.messages, data as Message] } : chat));
       if (soundEnabled) playUiSound('message');
@@ -722,11 +767,17 @@ export default function App() {
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
         <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>{current.kind === 'saved' ? 'Твій особистий простір' : 'Доступ лише учасникам'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => setGiftOpen(true)} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
-        <div className="messages"><div className="date-pill">{current.kind === 'saved' ? 'ТВОЯ ЛИЧНАЯ БИБЛИОТЕКА' : 'ZENX MESSENGER'}</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">{current.kind === 'saved' && (() => { const origin = chats.find(chat => chat.id === message.conversation_id); const saved = savedMessages.find(item => item.message_id === message.id); return <div className="saved-origin"><span>Сохранено из · {origin ? chatName(origin) : 'Недоступный чат'}</span><button type="button" onClick={() => saved && openSavedMessage(saved)}>Перейти к оригиналу <ArrowRight size={12}/></button></div>; })()}{editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <><MediaMessage body={message.body}/><div className="message-tools"><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button>{current.kind !== 'saved' && message.sender_id === session.user.id && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}<div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div></div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div>{current.kind === 'saved' ? <div className="saved-chat-hint"><BookmarkCheck size={18}/><div><b>Твій особистий чат</b><span>Зберігай повідомлення кнопкою закладки в будь-якій переписці. Вони з’являться тут і синхронізуються між пристроями.</span></div></div> : <div className="composer-wrap">
+        <div className="messages"><div className="date-pill">{current.kind === 'saved' ? 'ТВОЯ ЛИЧНАЯ БИБЛИОТЕКА' : 'ZENX MESSENGER'}</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
+            {current.kind === 'saved' && (() => { const origin = chats.find(chat => chat.id === message.conversation_id); const saved = savedMessages.find(item => item.message_id === message.id); return <div className="saved-origin"><span>Сохранено из · {origin ? chatName(origin) : 'Недоступный чат'}</span><button type="button" onClick={() => saved && openSavedMessage(saved)}>Перейти к оригиналу <ArrowRight size={12}/></button></div>; })()}
+            {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
+            {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <><MediaMessage body={message.body}/><div className="message-tools"><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button>{current.kind !== 'saved' && <button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>}{current.kind !== 'saved' && message.sender_id === session.user.id && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
+            {current.kind !== 'saved' && <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>}
+            <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>
+          </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div>{current.kind === 'saved' ? <div className="saved-chat-hint"><BookmarkCheck size={18}/><div><b>Твій особистий чат</b><span>Зберігай повідомлення кнопкою закладки в будь-якій переписці. Вони з’являться тут і синхронізуються між пристроями.</span></div></div> : <div className="composer-wrap">
           {recordingPreview && <video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview) element.srcObject = recordingPreview; }}/>}
           {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запис голосового повідомлення…' : 'Запис відеокружка…'} <button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Завершити</button></div>}
           <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
-          <form className="composer" onSubmit={sendMessage}>
+          {replyTarget && <div className="reply-composer"><Reply size={16}/><div><b>Ответ на сообщение</b><span>{chatPreview(replyTarget.body)}</span></div><button type="button" onClick={() => setReplyTarget(null)} aria-label="Отменить ответ"><X size={15}/></button></div>}<form className="composer" onSubmit={sendMessage}>
             <button type="button" className="compose-icon" disabled={uploadBusy || Boolean(recordingKind)} onClick={() => fileInputRef.current?.click()} aria-label="Прикріпити файл" title="Фото, відео або файл"><Paperclip size={18}/></button>
             <input value={draft} onChange={e => setDraft(e.target.value)} placeholder={uploadBusy ? 'Завантаження вкладення…' : 'Написати повідомлення…'} maxLength={10000}/>
             <button type="button" className={recordingKind === 'voice' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('voice')} aria-label="Голосове повідомлення" title="Голосове повідомлення">{recordingKind === 'voice' ? <StopCircle size={18}/> : <Mic size={18}/>}</button>
