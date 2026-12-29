@@ -333,9 +333,13 @@ export default function App() {
     else {
       setNotice('Подарунок «' + item.title + '» надіслано!');
       if (soundEnabled) playUiSound('gift');
-      setGiftNote(''); setGiftOpen(false);
-      const { data } = await supabase.from('wallets').select('coins').eq('user_id', session.user.id).maybeSingle();
-      if (data) setWalletCoins(data.coins);
+      setGiftNote('');
+      const [{ data: wallet }, { data: inventory }] = await Promise.all([
+        supabase.from('wallets').select('coins').eq('user_id', session.user.id).maybeSingle(),
+        supabase.from('gift_inventory').select('gift_code,quantity').eq('user_id', session.user.id).order('gift_code'),
+      ]);
+      if (wallet) setWalletCoins(wallet.coins);
+      if (inventory) setGiftInventory(inventory as GiftInventoryItem[]);
     }
     setGiftBusy(false);
   }
