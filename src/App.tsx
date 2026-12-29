@@ -456,6 +456,7 @@ export default function App() {
     if (error) setNotice(error.message);
     else {
       setChats(existing => existing.map(chat => ({ ...chat, messages: chat.messages.map(message => message.id === editingMessageId ? data as Message : message) })));
+      setSavedMessages(existing => existing.map(saved => saved.message_id === editingMessageId ? { ...saved, message: data as Message } : saved));
       setEditingMessageId(null); setEditingMessageBody('');
     }
     setMessageActionBusy(false);
@@ -466,7 +467,10 @@ export default function App() {
     setMessageActionBusy(true);
     const { error } = await supabase.from('messages').delete().eq('id', messageId).eq('sender_id', session.user.id);
     if (error) setNotice(error.message);
-    else setChats(existing => existing.map(chat => ({ ...chat, messages: chat.messages.filter(message => message.id !== messageId) })));
+    else {
+      setChats(existing => existing.map(chat => ({ ...chat, messages: chat.messages.filter(message => message.id !== messageId) })));
+      setSavedMessages(existing => existing.filter(saved => saved.message_id !== messageId));
+    }
     setMessageActionBusy(false);
   }
 
@@ -552,7 +556,8 @@ export default function App() {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
     for (const file of files) {
-      const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
+      const mime = attachmentMime(file, file.name);
+      const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'file';
       await uploadAndSendMedia(file, kind, file.name);
     }
   }
