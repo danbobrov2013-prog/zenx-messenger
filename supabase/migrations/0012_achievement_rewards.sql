@@ -32,5 +32,5 @@ begin
   on conflict(user_id) do update set coins=public.wallets.coins+excluded.coins,updated_at=now() returning coins into v_coins;
   return jsonb_build_object('claimed',true,'reward',v_reward,'coins',v_coins);
 end; $function$;
-revoke all on function public.claim_achievement(text) from public;
+revoke all on function public.claim_achievement(text) from public, anon;
 grant execute on function public.claim_achievement(text) to authenticated;
