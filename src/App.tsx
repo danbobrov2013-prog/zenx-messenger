@@ -301,6 +301,26 @@ export default function App() {
     return () => { void client.removeChannel(channel); };
   }, [session?.user?.id, loadChats]);
 
+  useEffect(() => {
+    if (!supabase || !session?.user.id) return;
+    const userId = session.user.id;
+    const channel = supabase.channel(`zenx-incoming-calls-${userId}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'call_signals',
+        filter: `recipient_id=eq.${userId}`,
+      }, payload => {
+        const signal = payload.new as { conversation_id?: string; event_type?: string };
+        if (signal.event_type !== 'offer' || !signal.conversation_id) return;
+        setActiveId(signal.conversation_id);
+        setActiveTab('chats');
+        setMobileChat(true);
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [session?.user.id]);
+
   useEffect(() => { localStorage.setItem('zenx-theme', theme); }, [theme]);
 
   const current = chats.find(chat => chat.id === activeId) ?? null;
