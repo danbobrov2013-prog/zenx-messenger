@@ -754,3 +754,16 @@ button:disabled{cursor:not-allowed}
 .theme-light .gift-shop-tools select{background:#fff;color:#4e4a62;border-color:#e4e2ed}
 @media(max-width:560px){.gift-shop-tools{gap:7px}.gift-shop-tools select{max-width:145px;width:39%;font-size:9px;padding:0 6px}.gift-search{padding:0 9px}}
 @media(prefers-reduced-motion:reduce){.gift-search{transition:none}}
+
+
+/* ZENX chat archive controls */
+.chat-row-actions{display:flex;align-items:center;gap:1px;flex:none;padding-right:4px}
+.chat-archive-button{width:30px;height:34px;flex:none;display:grid;place-items:center;border:1px solid transparent;border-radius:10px;background:transparent;color:#8791a9;opacity:.35;cursor:pointer;transition:opacity .18s,background .18s,color .18s,border-color .18s}
+.chat-row-wrap:hover .chat-archive-button,.chat-archive-button:focus-visible{opacity:1}
+.chat-archive-button:hover{color:#c4d7ff;background:#6c9bff18;border-color:#6c9bff2b}
+.chat-filter-tabs{overflow-x:auto;scrollbar-width:none}
+.chat-filter-tabs::-webkit-scrollbar{display:none}
+.chat-filter-tabs button{white-space:nowrap}
+.theme-light .chat-archive-button{color:#737d94}
+.theme-light .chat-archive-button:hover{color:#4d5fa5;background:#e9edff;border-color:#d8def8}
+@media(max-width:650px){.chat-row-actions{padding-right:2px}.chat-pin-button,.chat-archive-button{width:28px;opacity:.8}}
