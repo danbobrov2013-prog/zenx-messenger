@@ -59,8 +59,10 @@ export default function App() {
   useEffect(() => { if (session) loadChats(); else { setChats([]); setActiveId(null); } }, [session, loadChats]);
 
   useEffect(() => {
-    if (!supabase || !session?.user) return;
-    const channel = supabase.channel('zenx-live-messages')
+    const client = supabase;
+    const userId = session?.user?.id;
+    if (!client || !userId) return;
+    const channel = client.channel('zenx-live-messages')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, payload => {
         const next = payload.new as Message;
         if (!next?.conversation_id) return;
@@ -70,9 +72,9 @@ export default function App() {
           return { ...chat, messages: [...chat.messages, next] };
         }));
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members', filter: `user_id=eq.${session.user.id}` }, () => loadChats())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members', filter: `user_id=eq.${userId}` }, () => loadChats())
       .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    return () => { void client.removeChannel(channel); };
   }, [session?.user?.id, loadChats]);
 
   const current = chats.find(chat => chat.id === activeId) ?? null;
