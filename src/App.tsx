@@ -353,7 +353,7 @@ export default function App() {
     };
     void loadAchievements();
     return () => { alive = false; };
-  }, [session?.user.id, giftInventory]);
+  }, [session?.user.id, giftInventory, chats]);
 
   async function claimAchievement(code: AchievementCode) {
     if (!session || achievementBusy) return;
