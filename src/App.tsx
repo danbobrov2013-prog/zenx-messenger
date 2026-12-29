@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 
@@ -29,7 +29,7 @@ export default function App() {
   const [people, setPeople] = useState<Profile[]>([]);
   const [showPeople, setShowPeople] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [mobileChat, setMobileChat] = useState(false);
+  const [mobileChat, setMobileChat] = useState(false);\n  const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile'>('chats');\n  const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'glass');
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
@@ -78,7 +78,7 @@ export default function App() {
     return () => { void client.removeChannel(channel); };
   }, [session?.user?.id, loadChats]);
 
-  const current = chats.find(chat => chat.id === activeId) ?? null;
+  useEffect(() => { localStorage.setItem('zenx-theme', theme); }, [theme]);\n\n  const current = chats.find(chat => chat.id === activeId) ?? null;
   const otherMembers = (chat: Chat) => chat.members.filter(member => member.id !== session?.user.id);
   const chatName = (chat: Chat) => chat.kind === 'direct'
     ? otherMembers(chat)[0]?.display_name ?? otherMembers(chat)[0]?.username ?? 'Новий чат'
@@ -124,7 +124,7 @@ export default function App() {
 
   async function openPeople() {
     if (!supabase) return;
-    setShowPeople(true); setNotice('');
+    setShowPeople(false); setActiveTab('contacts'); setNotice('');
     const { data, error } = await supabase.from('profiles').select('id,username,display_name,avatar_url').neq('id', session?.user.id ?? '').order('display_name').limit(100);
     if (error) setNotice(error.message); else setPeople((data ?? []) as Profile[]);
   }
@@ -134,7 +134,7 @@ export default function App() {
     setBusy(true); setNotice('');
     const { data, error } = await supabase.rpc('create_direct_conversation', { p_other_user_id: person.id });
     if (error) setNotice(error.message);
-    else { await loadChats(); setActiveId(data as string); setShowPeople(false); setMobileChat(true); }
+    else { await loadChats(); setActiveId(data as string); setShowPeople(false); setActiveTab('chats'); setMobileChat(true); }
     setBusy(false);
   }
 
@@ -175,26 +175,37 @@ export default function App() {
     </motion.form>
   </div>;
 
-  return <div className="shell">
-    <aside className="rail"><div className="brand"><Atom size={25}/></div><button className="rail-btn selected" title="Повідомлення"><MessageCircle/></button><button className="rail-btn" onClick={openPeople} title="Контакти"><Users/></button><div className="rail-bottom"><button className="rail-btn" onClick={signOut} title="Вийти"><LogOut/></button><div className="profile-mini">{initials(session.user.email ?? 'Z')}</div></div></aside>
-    <section className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
-      <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={openPeople} aria-label="Новий чат"><Plus size={19}/></button></header>
+  return <div className={`shell theme-${theme}`}>
+    <aside className="rail"><div className="brand"><Atom size={25}/></div><div className="rail-bottom"><button className="rail-btn" onClick={signOut} title="Вийти"><LogOut/></button><div className="profile-mini">{initials(session.user.email ?? 'Z')}</div></div></aside>
+    {activeTab === 'chats' && <section className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
+      <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={openPeople} aria-label="Контакти"><Plus size={19}/></button></header>
       <div className="search"><Search size={17}/><input placeholder="Пошук чатів…" value={query} onChange={e => setQuery(e.target.value)}/></div>
       <div className="chat-list">{filtered.map(chat => <motion.button layout whileTap={{ scale: .985 }} key={chat.id} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
         <div className="avatar">{initials(chatName(chat))}</div><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b><time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{chat.messages.at(-1)?.body ?? 'Почни розмову'}</span></div></div>
       </motion.button>)}
       {!filtered.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
-      <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.0.0</b></span></div>
-    </section>
-    <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
+      <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.1.0</b></span></div>
+    </section>}
+    {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
-        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>Захищений чат ZENX</span></div><div className="header-actions"><button className="icon-btn" onClick={openPeople}><Users/></button><button className="icon-btn" onClick={signOut}><Settings/></button></div></header>
+        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>Захищений чат ZENX</span></div><div className="header-actions"><button className="icon-btn" onClick={openPeople}><Users/></button></div></header>
         <div className="messages"><div className="date-pill">ZENX MESSENGER</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''}`}><div className="bubble">{message.body}<div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div></div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">Це початок вашої розмови. Напиши перше повідомлення.</div>}</div>
         <div className="composer-wrap"><form className="composer" onSubmit={sendMessage}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Написати повідомлення…" maxLength={10000}/><button className="send" disabled={!draft.trim()}><Send size={17}/></button></form><div className="hint"><ShieldCheck size={12}/> Повідомлення синхронізуються через Supabase Realtime</div></div>
       </> : <div className="welcome"><div className="auth-brand"><Atom size={36}/></div><h2>ZENX MESSENGER</h2><p>Обери чат або знайди контакт, щоб почати спілкування.</p><button className="auth-submit" onClick={openPeople}>Знайти людей</button></div>}
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice('')}>×</button></div>}
-    </main>
-    <aside className="details"><div className="detail-top"><span>ОБЛІКОВИЙ ЗАПИС</span><button className="icon-btn" onClick={signOut}><LogOut size={17}/></button></div><div className="detail-avatar">{initials(session.user.email ?? 'Z')}</div><h2>{session.user.email}</h2><p>ZENX ID · {session.user.id.slice(0, 8)}</p><div className="online-label">● Авторизовано</div><div className="detail-section"><b>Безпека</b><div className="info-item"><span>Сесія</span><strong>Активна</strong></div><div className="info-item"><span>Сховище</span><strong>Supabase</strong></div></div><div className="detail-card"><ShieldCheck size={18}/><div><b>ZENX Shield</b><span>Доступ контролюється RLS</span></div></div></aside>
+    </main> : activeTab === 'contacts' ? <main className="tab-screen"><header className="tab-heading"><div className="eyebrow">ZENX NETWORK</div><h1>Контакти</h1><p>Знайди людей та почни нову розмову.</p></header><div className="tab-search"><Search size={17}/><input placeholder="Пошук контактів…" value={query} onChange={e => setQuery(e.target.value)}/></div><div className="contacts-grid">{people.filter(p => (p.display_name + p.username).toLowerCase().includes(query.toLowerCase())).map(person => <div className="contact-card" key={person.id}><div className="avatar">{initials(person.display_name)}</div><div className="contact-copy"><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів. Нові акаунти з’являться тут після реєстрації.</div>}</div></main> : activeTab === 'settings' ? <main className="tab-screen"><header className="tab-heading"><div className="eyebrow">ZENX PERSONALIZATION</div><h1>Налаштування</h1><p>Налаштуй вигляд месенджера під себе.</p></header><section className="settings-section"><div className="settings-title"><Palette size={18}/><div><b>Теми оформлення</b><span>Обери стиль інтерфейсу</span></div></div><div className="theme-grid">
+      <button className={`theme-card glass-preview ${theme === 'glass' ? 'active' : ''}`} onClick={() => setTheme('glass')}><span className="theme-swatch"><i/><i/><i/></span><b>Liquid Glass</b><small>Напівпрозоре скло</small>{theme === 'glass' && <Check size={16}/>}</button>
+      <button className={`theme-card midnight-preview ${theme === 'midnight' ? 'active' : ''}`} onClick={() => setTheme('midnight')}><span className="theme-swatch"><i/><i/><i/></span><b>Midnight</b><small>Глибокий синій</small>{theme === 'midnight' && <Check size={16}/>}</button>
+      <button className={`theme-card dark-preview ${theme === 'dark' ? 'active' : ''}`} onClick={() => setTheme('dark')}><span className="theme-swatch"><i/><i/><i/></span><b>Classic Dark</b><small>Стриманий темний</small>{theme === 'dark' && <Check size={16}/>}</button>
+      <button className={`theme-card light-preview ${theme === 'light' ? 'active' : ''}`} onClick={() => setTheme('light')}><span className="theme-swatch"><i/><i/><i/></span><b>Light</b><small>Світлий мінімалізм</small>{theme === 'light' && <Check size={16}/>}</button>
+      </div></section><section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Сповіщення</b><span>Налаштування сповіщень з’являться в наступному оновленні</span></div></div><div className="settings-row"><span>Синхронізація повідомлень</span><strong>Увімкнено</strong></div><div className="settings-row"><span>Версія застосунку</span><strong>1.1.0</strong></div></section></main> : <main className="tab-screen profile-screen"><header className="tab-heading"><div className="eyebrow">ZENX ACCOUNT</div><h1>Профіль</h1><p>Твій обліковий запис ZENX.</p></header><div className="profile-card"><div className="profile-large">{initials(session.user.email ?? 'Z')}</div><h2>{session.user.user_metadata?.display_name ?? 'ZENX User'}</h2><span>{session.user.email}</span><div className="profile-id">ZENX ID · {session.user.id.slice(0, 8)}</div><div className="profile-status"><span className="pulse"/> Акаунт активний</div></div><section className="settings-section"><div className="settings-row"><span><Lock size={16}/> Захист облікового запису</span><strong>Supabase Auth</strong></div><button className="logout-row" onClick={signOut}><LogOut size={17}/> Вийти з акаунта <ChevronRight size={17}/></button></section></main>}
+    <aside className="details"><div className="detail-top"><span>ОБЛІКОВИЙ ЗАПИС</span><button className="icon-btn" onClick={() => setActiveTab('profile')}><UserCircle size={17}/></button></div><div className="detail-avatar">{initials(session.user.email ?? 'Z')}</div><h2>{session.user.email}</h2><p>ZENX ID · {session.user.id.slice(0, 8)}</p><div className="online-label">● Авторизовано</div><div className="detail-section"><b>Безпека</b><div className="info-item"><span>Сесія</span><strong>Активна</strong></div><div className="info-item"><span>Сховище</span><strong>Supabase</strong></div></div><div className="detail-card"><ShieldCheck size={18}/><div><b>ZENX Shield</b><span>Доступ контролюється RLS</span></div></div></aside>
+    <nav className="bottom-nav">
+      <button className={activeTab === 'chats' ? 'active' : ''} onClick={() => {setActiveTab('chats');setMobileChat(false);}}><MessageCircle size={20}/><span>Чати</span></button>
+      <button className={activeTab === 'contacts' ? 'active' : ''} onClick={() => {void openPeople();}}><Users size={20}/><span>Контакти</span></button>
+      <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}><Settings size={20}/><span>Налаштування</span></button>
+      <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => setActiveTab('profile')}><UserCircle size={20}/><span>Профіль</span></button>
+    </nav>
     {showPeople && <div className="modal-backdrop" onClick={() => setShowPeople(false)}><section className="people-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX NETWORK</div><h2>Знайти людей</h2></div><button className="icon-btn" onClick={() => setShowPeople(false)}>×</button></header><div className="people-list">{people.map(person => <div className="person-row" key={person.id}><div className="avatar">{initials(person.display_name)}</div><div><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)} disabled={busy}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів.</div>}</div></section></div>}
   </div>;
 }
