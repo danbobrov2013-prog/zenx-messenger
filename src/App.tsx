@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
+import { MediaMessage, MEDIA_PREFIX } from './MediaMessage';
+import { useWebRTCCall } from './useWebRTCCall';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string };
@@ -141,6 +143,18 @@ export default function App() {
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingMessageBody, setEditingMessageBody] = useState('');
   const [messageActionBusy, setMessageActionBusy] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [recordingKind, setRecordingKind] = useState<'voice' | 'circle' | null>(null);
+  const [recordingPreview, setRecordingPreview] = useState<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordStreamRef = useRef<MediaStream | null>(null);
+  const recordingTimerRef = useRef<number | null>(null);
+  const recordStartedAtRef = useRef(0);
+  const localCallVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteCallVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteCallAudioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
@@ -294,6 +308,22 @@ export default function App() {
   const chatName = (chat: Chat) => chat.kind === 'direct'
     ? otherMembers(chat)[0]?.display_name ?? otherMembers(chat)[0]?.username ?? 'Новий чат'
     : chat.title ?? 'Група ZENX';
+  const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
+
+  useEffect(() => {
+    if (localCallVideoRef.current && call.localStream) {
+      localCallVideoRef.current.srcObject = call.localStream;
+      void localCallVideoRef.current.play().catch(() => undefined);
+    }
+    if (remoteCallVideoRef.current && call.remoteStream) {
+      remoteCallVideoRef.current.srcObject = call.remoteStream;
+      void remoteCallVideoRef.current.play().catch(() => undefined);
+    }
+    if (remoteCallAudioRef.current && call.remoteStream) {
+      remoteCallAudioRef.current.srcObject = call.remoteStream;
+      void remoteCallAudioRef.current.play().catch(() => undefined);
+    }
+  }, [call.localStream, call.remoteStream, call.videoEnabled, call.status]);
   const filtered = useMemo(() => chats.filter(chat => {
     const name = chatName(chat).toLowerCase();
     const last = chat.messages.at(-1)?.body.toLowerCase() ?? '';
@@ -376,6 +406,82 @@ export default function App() {
     setMessageActionBusy(false);
   }
 
+  async function uploadAndSendMedia(file: Blob, kind: 'image' | 'video' | 'file' | 'voice' | 'circle', name: string, duration = 0) {
+    if (!supabase || !current || !session?.user.id) return;
+    if (file.size > 50 * 1024 * 1024) { setNotice('Файл завеликий. Максимальний розмір — 50 МБ.'); return; }
+    setUploadBusy(true); setNotice('');
+    const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100) || 'attachment';
+    const path = `${current.id}/${session.user.id}/${Date.now()}-${safeName}`;
+    const mime = file.type || 'application/octet-stream';
+    const { error: uploadError } = await supabase.storage.from('chat-media').upload(path, file, { contentType: mime, upsert: false });
+    if (uploadError) { setNotice(uploadError.message); setUploadBusy(false); return; }
+    const media = { kind, path, name, mime, size: file.size, duration };
+    const { data, error } = await supabase.from('messages')
+      .insert({ conversation_id: current.id, sender_id: session.user.id, body: MEDIA_PREFIX + JSON.stringify(media) })
+      .select('id,conversation_id,sender_id,body,created_at').single();
+    if (error) {
+      await supabase.storage.from('chat-media').remove([path]);
+      setNotice(error.message);
+    } else {
+      setChats(existing => existing.map(chat => chat.id === current.id && !chat.messages.some(m => m.id === data.id)
+        ? { ...chat, messages: [...chat.messages, data as Message] } : chat));
+    }
+    setUploadBusy(false);
+  }
+
+  async function handleFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    for (const file of files) {
+      const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
+      await uploadAndSendMedia(file, kind, file.name);
+    }
+  }
+
+  async function toggleRecording(kind: 'voice' | 'circle') {
+    if (recordingKind === kind) { if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop(); return; }
+    if (recordingKind) mediaRecorderRef.current?.stop();
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setNotice('Запис недоступний у цьому браузері або потрібен дозвіл на мікрофон/камеру.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: kind === 'circle' ? { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } } : false,
+      });
+      recordStreamRef.current = stream;
+      setRecordingPreview(kind === 'circle' ? stream : null);
+      const mimeCandidates = kind === 'voice'
+        ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+        : ['video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
+      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      mediaRecorderRef.current = recorder;
+      recordChunksRef.current = [];
+      recordStartedAtRef.current = Date.now();
+      recorder.ondataavailable = event => { if (event.data.size) recordChunksRef.current.push(event.data); };
+      recorder.onstop = () => {
+        const duration = Date.now() - recordStartedAtRef.current;
+        const blob = new Blob(recordChunksRef.current, { type: recorder.mimeType || (kind === 'voice' ? 'audio/webm' : 'video/webm') });
+        recordStreamRef.current?.getTracks().forEach(track => track.stop());
+        recordStreamRef.current = null;
+        setRecordingPreview(null); setRecordingKind(null);
+        if (recordingTimerRef.current !== null) window.clearTimeout(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+        if (blob.size) void uploadAndSendMedia(blob, kind, kind === 'voice' ? 'voice-message.webm' : 'video-circle.webm', duration);
+      };
+      recorder.start(250);
+      setRecordingKind(kind);
+      if (kind === 'circle') recordingTimerRef.current = window.setTimeout(() => {
+        if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+      }, 60000);
+    } catch (error) {
+      console.error(error);
+      setNotice('Не вдалося отримати доступ до камери або мікрофона. Перевір дозволи застосунку.');
+    }
+  }
+
   async function sendMessage(event?: React.FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
@@ -429,8 +535,26 @@ export default function App() {
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
-        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>Захищений чат ZENX</span></div><div className="header-actions">{current.kind === "direct" && <button className="icon-btn gift-action" onClick={() => setGiftOpen(true)} aria-label="Подарувати"><Gift/></button>}<button className="icon-btn" onClick={openPeople}><Users/></button></div></header>
-        <div className="messages"><div className="date-pill">ZENX MESSENGER</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''}`}><div className="bubble">{editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{message.body}{message.sender_id === session.user.id && <div className="message-tools"><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></div>}</>}<div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div></div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">Це початок вашої розмови. Напиши перше повідомлення.</div>}</div><div className="composer-wrap"><form className="composer" onSubmit={sendMessage}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Написати повідомлення…" maxLength={10000}/><button className="send" disabled={!draft.trim()}><Send size={17}/></button></form><div className="hint"><ShieldCheck size={12}/> Повідомлення синхронізуються через Supabase Realtime</div></div>
+        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>Захищений чат ZENX</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => setGiftOpen(true)} aria-label="Подарувати"><Gift/></button></>}<button className="icon-btn" onClick={openPeople}><Users/></button></div></header>
+        <div className="messages"><div className="date-pill">ZENX MESSENGER</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''}`}><div className="bubble">{editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <><MediaMessage body={message.body}/>{message.sender_id === session.user.id && <div className="message-tools"><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></div>}</>}<div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div></div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">Це початок вашої розмови. Напиши перше повідомлення.</div>}</div><div className="composer-wrap">
+          {recordingPreview && <video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview) element.srcObject = recordingPreview; }}/>}
+          {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запис голосового повідомлення…' : 'Запис відеокружка…'} <button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Завершити</button></div>}
+          <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
+          <form className="composer" onSubmit={sendMessage}>
+            <button type="button" className="compose-icon" disabled={uploadBusy || Boolean(recordingKind)} onClick={() => fileInputRef.current?.click()} aria-label="Прикріпити файл" title="Фото, відео або файл"><Paperclip size={18}/></button>
+            <input value={draft} onChange={e => setDraft(e.target.value)} placeholder={uploadBusy ? 'Завантаження вкладення…' : 'Написати повідомлення…'} maxLength={10000}/>
+            <button type="button" className={recordingKind === 'voice' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('voice')} aria-label="Голосове повідомлення" title="Голосове повідомлення">{recordingKind === 'voice' ? <StopCircle size={18}/> : <Mic size={18}/>}</button>
+            <button type="button" className={recordingKind === 'circle' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('circle')} aria-label="Відеокружок" title="Відеокружок">{recordingKind === 'circle' ? <StopCircle size={18}/> : <Camera size={18}/>}</button>
+            <button className="send" disabled={!draft.trim() || uploadBusy}><Send size={17}/></button>
+          </form>
+          <div className="hint"><ShieldCheck size={12}/> Приватні вкладення · голосові · відеокружки · Supabase Storage</div>
+        </div>
+        {call.status !== 'idle' && <div className="call-overlay"><section className="call-panel">
+          {call.videoEnabled ? <div className="call-videos"><video ref={remoteCallVideoRef} autoPlay playsInline/><video ref={localCallVideoRef} autoPlay muted playsInline/></div> : <div className="call-avatar"><Phone size={30}/></div>}
+          {!call.videoEnabled && <audio ref={remoteCallAudioRef} autoPlay/>}
+          <div className="call-status-copy"><b>{call.status === 'incoming' ? 'Вхідний дзвінок' : call.status === 'calling' ? 'Виклик…' : call.status === 'connected' ? 'З’єднано' : call.status === 'connecting' ? 'Підключення…' : 'Дзвінок завершено'}</b><span>{chatName(current)} · {call.videoEnabled ? 'Відеодзвінок' : 'Аудіодзвінок'}</span></div>
+          <div className="call-controls">{call.status === 'incoming' ? <><button className="call-accept" onClick={() => void call.acceptCall()}><Phone size={17}/> Прийняти</button><button className="call-reject" onClick={() => void call.endCall(true)}><PhoneOff size={17}/> Відхилити</button></> : <button className="call-reject" onClick={() => void call.endCall()}><PhoneOff size={17}/> {call.status === 'ended' ? 'Закрити' : 'Завершити'}</button>}</div>
+        </section></div>}
       </> : <div className="welcome"><div className="auth-brand"><Atom size={36}/></div><h2>ZENX MESSENGER</h2><p>Обери чат або знайди контакт, щоб почати спілкування.</p><button className="auth-submit" onClick={openPeople}>Знайти людей</button></div>}
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice('')}>×</button></div>}
     </main> : activeTab === 'contacts' ? <main className="tab-screen"><header className="tab-heading"><div className="eyebrow">ZENX NETWORK</div><h1>Контакти</h1><p>Знайди людей та почни нову розмову.</p></header><div className="tab-search"><Search size={17}/><input placeholder="Пошук контактів…" value={query} onChange={e => setQuery(e.target.value)}/></div><div className="contacts-grid">{people.filter(p => (p.display_name + p.username).toLowerCase().includes(query.toLowerCase())).map(person => <div className="contact-card" key={person.id}><div className="avatar">{initials(person.display_name)}</div><div className="contact-copy"><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів. Нові акаунти з’являться тут після реєстрації.</div>}</div></main> : activeTab === 'settings' ? <main className="tab-screen"><header className="tab-heading"><div className="eyebrow">ZENX PERSONALIZATION</div><h1>Налаштування</h1><p>Налаштуй вигляд месенджера під себе.</p></header><section className="settings-section"><div className="settings-title"><Palette size={18}/><div><b>Теми оформлення</b><span>Обери стиль інтерфейсу</span></div></div><div className="theme-grid">
