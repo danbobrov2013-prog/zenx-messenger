@@ -1,23 +1,50 @@
 # ZENX MESSENGER
 
-Dark, responsive messenger interface by ZENX Technologies. The first milestone is a working frontend prototype with animated chat navigation and local message composition.
+Dark, responsive messenger by ZENX Technologies. Built with React, TypeScript, Vite, Framer Motion, Lucide and Capacitor for Android.
+
+## Current milestone
+
+- Responsive dark messenger UI and local demo mode.
+- Android debug APK built by GitHub Actions.
+- Supabase backend foundation: Auth client configuration, database schema, row-level security and realtime publication setup.
+
+The app remains in local demo mode until a Supabase project is configured and the authentication/chat UI is connected. Do not present local demo messages as messages delivered to another user.
 
 ## Stack
+
 - React + TypeScript + Vite
-- Framer Motion animations
-- Lucide icons
+- Capacitor 7 (Android)
+- Supabase JS v2 (Auth, Postgres, Realtime)
+- Framer Motion and Lucide icons
 
 ## Run locally
+
 ```bash
 npm install
+cp .env.example .env.local
 npm run dev
 ```
 
-Open the local URL printed by Vite. This milestone uses demo data and local React state. It does **not** yet provide real accounts, remote message delivery, encryption, calls, or cloud storage; those require a backend and security design in the next milestones.
+Fill `.env.local` with the Supabase Project URL and Publishable key from your project settings.
+
+## Supabase setup
+
+1. Create a Supabase project.
+2. Open **SQL Editor** and run `supabase/migrations/0001_initial_schema.sql`.
+3. Copy the Project URL and **publishable** key into `.env.local`.
+4. For Android APK builds, add GitHub Actions repository variables named `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, then expose them to the `npm run build` step in the workflow.
+5. Never put a Supabase `service_role` or secret key in the Android app, frontend source, or GitHub Actions variables used by Vite.
+
+The migration creates profiles, direct conversations, memberships and messages. Row Level Security restricts conversations and messages to their members. Direct conversations are created through the `create_direct_conversation` RPC. Messages and membership changes are enabled for Supabase Realtime.
+
+## Build Android APK
+
+GitHub Actions runs on pushes to `main` and manual dispatches. Download the `ZENX-MESSENGER-APK` artifact from the successful workflow run. This is a debug APK.
 
 ## Roadmap
-1. Responsive UI prototype
-2. Authentication and ZENX ID
-3. Realtime messaging and database
-4. File uploads, groups and channels
-5. Push notifications and mobile packaging
+
+1. Responsive UI prototype and Android packaging
+2. Supabase Auth and ZENX ID profiles
+3. Realtime direct messaging
+4. Groups, attachments and push notifications
+5. Release signing and production hardening
