@@ -183,6 +183,19 @@ export function useWebRTCCall(
       })
       .subscribe();
 
+    void client.from('call_signals')
+      .select('id,sender_id,conversation_id,event_type,payload,created_at')
+      .eq('conversation_id', conversationId)
+      .eq('recipient_id', userId)
+      .gt('created_at', new Date(Date.now() - 30000).toISOString())
+      .order('created_at', { ascending: true })
+      .then(({ data, error }) => {
+        if (error || !data) return;
+        for (const row of data as SignalRow[]) {
+          signalQueue = signalQueue.then(() => processSignal(row)).catch(error => console.error('ZENX call signal:', error));
+        }
+      });
+
     return () => {
       active = false;
       void client.removeChannel(channel);
