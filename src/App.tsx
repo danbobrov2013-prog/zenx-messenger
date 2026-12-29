@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
-import { MediaMessage, MEDIA_PREFIX } from './MediaMessage';
+import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
 import { useWebRTCCall } from './useWebRTCCall';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
@@ -308,6 +308,16 @@ export default function App() {
   const chatName = (chat: Chat) => chat.kind === 'direct'
     ? otherMembers(chat)[0]?.display_name ?? otherMembers(chat)[0]?.username ?? 'Новий чат'
     : chat.title ?? 'Група ZENX';
+  const chatPreview = (body?: string) => {
+    if (!body) return 'Почни розмову';
+    const media = parseMediaBody(body);
+    if (!media) return body;
+    if (media.kind === 'image') return '📷 Фото';
+    if (media.kind === 'video') return '🎬 Відео';
+    if (media.kind === 'circle') return '🔵 Відеокружок';
+    if (media.kind === 'voice') return '🎙 Голосове повідомлення';
+    return '📎 ' + media.name;
+  };
   const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
 
   useEffect(() => {
@@ -528,7 +538,7 @@ export default function App() {
       <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={openPeople} aria-label="Контакти"><Plus size={19}/></button></header>
       <div className="search"><Search size={17}/><input placeholder="Пошук чатів…" value={query} onChange={e => setQuery(e.target.value)}/></div>
       <div className="chat-list">{filtered.map(chat => <motion.button layout whileTap={{ scale: .985 }} key={chat.id} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
-        <div className="avatar">{initials(chatName(chat))}</div><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b><time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{chat.messages.at(-1)?.body ?? 'Почни розмову'}</span></div></div>
+        <div className="avatar">{initials(chatName(chat))}</div><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b><time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{chatPreview(chat.messages.at(-1)?.body)}</span></div></div>
       </motion.button>)}
       {!filtered.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
       <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.1.0</b></span></div>
