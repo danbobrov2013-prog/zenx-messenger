@@ -135,3 +135,7 @@
 @keyframes gift-aura{0%,100%{transform:scale(.85);opacity:.6}50%{transform:scale(1.16);opacity:1}}
 .gift-modal{max-height:min(86dvh,760px);overflow:auto}
 .reduced-motion .gift-detail-aura{animation:none}
+
+.gift-open-collection{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;padding:11px 13px;border:1px solid #a18cff66;border-radius:11px;background:linear-gradient(100deg,#8069ed,#5949bd);color:#fff;font:inherit;font-size:11px;font-weight:800;box-shadow:0 7px 20px #6c57db2b;transition:transform .2s,filter .2s}
+.gift-open-collection.secondary{margin-top:7px;background:#ffffff08;border-color:#ffffff18;color:#d4ceff;box-shadow:none}
+.gift-open-collection:active{transform:scale(.98)}
