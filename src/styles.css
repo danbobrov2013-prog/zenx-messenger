@@ -527,3 +527,65 @@ button:disabled{cursor:not-allowed}
 /* Global message search */
 .search-submit{display:grid;place-items:center;flex:none;width:27px;height:27px;border:0;border-radius:8px;background:#292344;color:#b9adff;cursor:pointer}.search-submit:disabled{opacity:.35;cursor:default}.message-search-results{padding:8px 10px 14px;overflow:auto;flex:1}.message-search-heading{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 12px;font-size:11px}.message-search-heading span{color:#8c96ad;font-size:10px}.message-search-result{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:6px;padding:12px;margin:3px 0;text-align:left;border:1px solid #272e40;border-radius:12px;background:rgba(24,29,43,.8);color:inherit;cursor:pointer;transition:border-color .2s,transform .2s}.message-search-result:hover{border-color:#7665d8;transform:translateY(-1px)}.message-search-chat{font-size:10px;color:#a99cff;font-weight:700}.message-search-body{font-size:12px;line-height:1.5;overflow-wrap:anywhere}.message-search-result time{font-size:9px;color:#7d879d;align-self:flex-end}
 .theme-light .message-search-result{background:#fff;border-color:#e5e7ef;color:#252a3a}.theme-light .message-search-result time{color:#81889a}
+
+
+/* Dedicated ZENX Gifts workspace */
+.gifts-screen{overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(34px + env(safe-area-inset-bottom))}
+.gifts-heading{margin-bottom:17px}
+.gift-hub-hero{position:relative;display:flex;align-items:center;justify-content:space-between;gap:18px;max-width:920px;min-height:124px;padding:22px 25px;overflow:hidden;border:1px solid #a18cff38;border-radius:22px;background:radial-gradient(ellipse at 92% 20%,#a18cff2b,transparent 42%),linear-gradient(125deg,#252044,#151b2a 72%);box-shadow:inset 0 1px #ffffff12,0 15px 36px #0003}
+.gift-hub-hero:after{content:"";position:absolute;width:180px;height:180px;right:12%;top:-115px;border:1px solid #c5b8ff22;border-radius:50%;box-shadow:0 0 0 20px #b5a1ff08,0 0 0 42px #b5a1ff05}
+.gift-hub-hero>div:first-child{position:relative;z-index:1;display:grid;gap:7px}
+.gift-hub-kicker{font-size:9px;font-weight:850;letter-spacing:1.6px;color:#a99cff}
+.gift-hub-hero strong{font-size:clamp(25px,4vw,34px);letter-spacing:-1px;color:#f1edff}
+.gift-hub-hero strong small{font-size:11px;font-weight:700;letter-spacing:0;color:#a8a5bf}
+.gift-hub-hero p{margin:0;font-size:10px;color:#9ba4bb}
+.gift-coin-orb{z-index:1;display:grid;place-items:center;width:67px;height:67px;flex:none;border:1px solid #f4d99b88;border-radius:50%;background:radial-gradient(circle at 35% 25%,#fff0b6,#d49b3c 55%,#79501d);color:#fff7d8;font-size:31px;text-shadow:0 2px 6px #754b1e;box-shadow:0 0 28px #d5a44b44,inset 0 2px 5px #fff8}
+.gift-hub-tabs{display:flex;gap:8px;max-width:920px;margin:18px 0 23px;padding:4px;border:1px solid #ffffff12;border-radius:14px;background:#ffffff06}
+.gift-hub-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-height:42px;padding:8px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:#929bb1;font-size:11px;font-weight:800;cursor:pointer;transition:.2s}
+.gift-hub-tabs button.active{color:#eeeaff;border-color:#a18cff35;background:linear-gradient(120deg,#8d78ed35,#6c5bc21c);box-shadow:inset 0 1px #ffffff10}
+.gift-hub-tabs i{font-style:normal;min-width:20px;padding:3px 6px;border-radius:8px;background:#a18cff20;color:#cfc5ff}
+.gift-section-title{display:flex;align-items:end;justify-content:space-between;gap:12px;max-width:920px;margin:0 0 13px}
+.gift-section-title>div{display:grid;gap:4px}.gift-section-title b{font-size:15px;color:#e8e9f5}.gift-section-title span{font-size:10px;color:#8f99b0}
+.gift-hub-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;max-width:920px;padding-bottom:20px}
+.gift-hub-card{position:relative;display:flex;min-width:0;flex-direction:column;align-items:stretch;overflow:hidden;padding:0;border:1px solid #ffffff16;border-radius:18px;background:linear-gradient(155deg,#20263a,#121827);color:#f3f2ff;text-align:left;cursor:pointer;box-shadow:inset 0 1px #ffffff0b,0 10px 24px #0002;transition:transform .22s,border-color .22s,box-shadow .22s}
+.gift-hub-card:hover{transform:translateY(-4px);border-color:#a18cff75;box-shadow:0 16px 30px #0004,0 0 24px #9b82ff12}
+.gift-hub-art{position:relative;display:grid;place-items:center;min-height:154px;overflow:hidden;background:radial-gradient(ellipse at 50% 58%,#a18cff17,transparent 62%),linear-gradient(180deg,#ffffff04,transparent)}
+.gift-hub-art:after{content:"";position:absolute;inset:auto 15% 0;height:1px;background:linear-gradient(90deg,transparent,#a18cff40,transparent)}
+.gift-hub-art .gift-3d-canvas{position:relative;z-index:1;width:150px;height:125px;filter:drop-shadow(0 12px 13px #0007);transition:transform .25s,filter .25s}
+.gift-hub-card:hover .gift-3d-canvas{transform:scale(1.1) rotate(-3deg);filter:drop-shadow(0 15px 17px #9b82ff4c)}
+.gift-art-glow{position:absolute;width:115px;height:115px;border-radius:50%;background:#a18cff18;filter:blur(25px)}
+.gift-rarity{position:absolute;z-index:2;top:10px;left:10px;padding:4px 7px;border:1px solid #ffffff18;border-radius:7px;background:#111522b8;color:#bcb0ff;font-size:7px;font-weight:900;letter-spacing:.8px}
+.gift-hub-card-copy{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:12px 13px 8px}
+.gift-hub-card-copy b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.gift-hub-card-copy span{flex:none;color:#c2b6ff;font-size:10px;font-weight:800}.gift-hub-card-copy i{font-style:normal;color:#e8c878}
+.gift-hub-card-foot{display:flex;align-items:center;justify-content:space-between;padding:9px 13px 12px;color:#8e98b0;font-size:9px}
+.gift-hub-card-foot svg{color:#b8aaff}
+.gift-hub-grid.inventory{align-items:start}
+.gift-hub-card.owned{cursor:default}
+.gift-send-button{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 11px 12px;padding:9px;border:1px solid #a18cff42;border-radius:10px;background:#8e7aff20;color:#d8d0ff;font-size:10px;font-weight:800;cursor:pointer}
+.gift-send-button:disabled{opacity:.5}
+.gift-hub-empty{grid-column:1/-1;display:grid;justify-items:center;gap:10px;max-width:920px;padding:35px 20px;border:1px dashed #a18cff40;border-radius:18px;background:#9b83ff08;text-align:center}
+.gift-hub-empty>div{display:grid;place-items:center;width:52px;height:52px;border-radius:17px;background:#a18cff18;color:#c9beff;font-size:28px}
+.gift-hub-empty b{font-size:14px}.gift-hub-empty span{max-width:330px;color:#929bb1;font-size:11px;line-height:1.6}
+.gift-hub-empty button{display:flex;align-items:center;gap:7px;margin-top:5px;padding:10px 14px;border:1px solid #a18cff40;border-radius:10px;background:#8e7aff1c;color:#d6ceff;font-size:10px;font-weight:800;cursor:pointer}
+@media(max-width:650px){
+ .gifts-screen{padding:19px 13px calc(25px + env(safe-area-inset-bottom))}
+ .gift-hub-hero{min-height:112px;padding:17px;border-radius:18px}
+ .gift-coin-orb{width:53px;height:53px;font-size:24px}
+ .gift-hub-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .gift-hub-art{min-height:128px}
+ .gift-hub-art .gift-3d-canvas{width:125px;height:108px}
+ .gift-hub-card-copy{align-items:flex-start;flex-direction:column;gap:5px;padding:10px}
+ .gift-hub-card-foot{padding:8px 10px 10px}
+ .gift-section-title>span{display:none}
+ .gift-hub-tabs button{font-size:10px;padding:7px 5px}
+ .bottom-nav button{min-width:0}
+}
+.theme-light .gift-hub-hero{background:radial-gradient(ellipse at 92% 20%,#a18cff20,transparent 42%),linear-gradient(125deg,#f0edff,#f8f9ff);border-color:#dcd5ff}
+.theme-light .gift-hub-hero strong,.theme-light .gift-section-title b{color:#292642}
+.theme-light .gift-hub-hero p,.theme-light .gift-section-title span{color:#707990}
+.theme-light .gift-hub-tabs{background:#f1f2f8;border-color:#e0e3ed}
+.theme-light .gift-hub-tabs button{color:#707a91}.theme-light .gift-hub-tabs button.active{color:#5b49c7;background:#e9e4ff;border-color:#d8d0ff}
+.theme-light .gift-hub-card{background:linear-gradient(155deg,#fff,#f4f3fc);border-color:#e2e0ef;color:#29283b}
+.theme-light .gift-hub-card-foot{color:#777f94}.theme-light .gift-rarity{background:#fff;color:#6858bd;border-color:#e3ddfb}
+.theme-light .gift-hub-empty{background:#f7f5ff;border-color:#d6cef8}
