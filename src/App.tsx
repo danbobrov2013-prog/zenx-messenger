@@ -94,7 +94,7 @@ export default function App() {
     if (!supabase) return;
     setAuthBusy(true); setNotice('');
     const result = authMode === 'signup'
-      ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: displayName.trim() || 'ZENX User' } } })
+      ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: displayName.trim() || 'ZENX User' }, emailRedirectTo: window.location.origin + window.location.pathname } })
       : await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (result.error) setNotice(result.error.message);
     else if (authMode === 'signup' && !result.data.session) {
@@ -115,7 +115,7 @@ export default function App() {
   async function resetPassword() {
     if (!supabase || !email.trim()) { setNotice('Спочатку введи email.'); return; }
     setAuthBusy(true); setNotice('');
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin + window.location.pathname });
     setNotice(error ? error.message : 'Посилання для відновлення пароля надіслано на пошту.');
     setAuthBusy(false);
   }
