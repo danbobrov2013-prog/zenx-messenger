@@ -7,6 +7,7 @@ export const supabase: SupabaseClient | null =
   supabaseUrl && supabasePublishableKey
     ? createClient(supabaseUrl, supabasePublishableKey, {
         auth: {
+          flowType: 'pkce',
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
