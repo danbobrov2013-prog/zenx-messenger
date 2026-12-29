@@ -19,6 +19,8 @@ export function useWebRTCCall(
 ) {
   const [status, setStatus] = useState<CallStatus>('idle');
   const [videoEnabled, setVideoEnabled] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [callerId, setCallerId] = useState<string | null>(null);
@@ -53,18 +55,15 @@ export function useWebRTCCall(
     remoteRef.current = null;
     setLocalStream(null);
     setRemoteStream(null);
+    setMuted(false);
+    setCameraOff(false);
     pendingIceRef.current = [];
     pendingOfferRef.current = null;
     busyRef.current = false;
   }, []);
 
   const makePeer = useCallback((stream: MediaStream) => {
-    const configuredIce: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
-    const turnUrl = import.meta.env.VITE_TURN_URL?.trim();
-    const turnUser = import.meta.env.VITE_TURN_USERNAME?.trim();
-    const turnCredential = import.meta.env.VITE_TURN_CREDENTIAL?.trim();
-    if (turnUrl && turnUser && turnCredential) configuredIce.push({ urls: turnUrl, username: turnUser, credential: turnCredential });
-    const peer = new RTCPeerConnection({ iceServers: configuredIce });
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     peerRef.current = peer;
     stream.getTracks().forEach(track => peer.addTrack(track, stream));
     peer.ontrack = event => {
@@ -155,7 +154,7 @@ export function useWebRTCCall(
           setCallerId(raw.sender_id);
           setVideoEnabled(Boolean(raw.payload.video));
           setStatus('incoming');
-        } else if (raw.event_type === 'answer' && peerRef.current && statusRef.current === 'calling') {
+        } else if (raw.event_type === 'answer' && peerRef.current && !peerRef.current.remoteDescription) {
           await peerRef.current.setRemoteDescription(new RTCSessionDescription(raw.payload.sdp));
           for (const candidate of pendingIceRef.current) await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
           pendingIceRef.current = [];
@@ -171,8 +170,17 @@ export function useWebRTCCall(
     };
     void poll();
     const timer = window.setInterval(() => { void poll(); }, 900);
-    return () => { active = false; window.clearInterval(timer); stopMedia(); };
+    return () => { active = false; window.clearInterval(timer); stopMedia(); setStatus('idle'); };
   }, [client, userId, conversationId, recipientId, stopMedia]);
 
-  return { status, videoEnabled, localStream, remoteStream, callerId, startCall, acceptCall, endCall };
+  const toggleMute = useCallback(() => {
+    const track = localRef.current?.getAudioTracks()[0];
+    if (track) { track.enabled = !track.enabled; setMuted(!track.enabled); }
+  }, []);
+  const toggleCamera = useCallback(() => {
+    const track = localRef.current?.getVideoTracks()[0];
+    if (track) { track.enabled = !track.enabled; setCameraOff(!track.enabled); }
+  }, []);
+
+  return { status, videoEnabled, muted, cameraOff, localStream, remoteStream, callerId, startCall, acceptCall, endCall, toggleMute, toggleCamera };
 }
