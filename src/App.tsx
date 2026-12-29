@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 
@@ -133,6 +133,9 @@ export default function App() {
   const [receivedGifts, setReceivedGifts] = useState(0);
   const [giftNote, setGiftNote] = useState('');
   const [giftBusy, setGiftBusy] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
+  const [editingMessageBody, setEditingMessageBody] = useState('');
+  const [messageActionBusy, setMessageActionBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
@@ -318,6 +321,33 @@ export default function App() {
     setBusy(false);
   }
 
+
+  async function saveEditedMessage(event: React.FormEvent) {
+    event.preventDefault();
+    const body = editingMessageBody.trim();
+    if (!supabase || !session?.user.id || editingMessageId === null || !body) return;
+    setMessageActionBusy(true);
+    const { data, error } = await supabase.from('messages')
+      .update({ body, edited_at: new Date().toISOString() })
+      .eq('id', editingMessageId).eq('sender_id', session.user.id)
+      .select('id,conversation_id,sender_id,body,created_at').single();
+    if (error) setNotice(error.message);
+    else {
+      setChats(existing => existing.map(chat => ({ ...chat, messages: chat.messages.map(message => message.id === editingMessageId ? data as Message : message) })));
+      setEditingMessageId(null); setEditingMessageBody('');
+    }
+    setMessageActionBusy(false);
+  }
+
+  async function deleteMessage(messageId: number) {
+    if (!supabase || !session?.user.id || !window.confirm('Видалити це повідомлення?')) return;
+    setMessageActionBusy(true);
+    const { error } = await supabase.from('messages').delete().eq('id', messageId).eq('sender_id', session.user.id);
+    if (error) setNotice(error.message);
+    else setChats(existing => existing.map(chat => ({ ...chat, messages: chat.messages.filter(message => message.id !== messageId) })));
+    setMessageActionBusy(false);
+  }
+
   async function sendMessage(event?: React.FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
@@ -372,8 +402,7 @@ export default function App() {
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
         <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>Захищений чат ZENX</span></div><div className="header-actions">{current.kind === "direct" && <button className="icon-btn gift-action" onClick={() => setGiftOpen(true)} aria-label="Подарувати"><Gift/></button>}<button className="icon-btn" onClick={openPeople}><Users/></button></div></header>
-        <div className="messages"><div className="date-pill">ZENX MESSENGER</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''}`}><div className="bubble">{message.body}<div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div></div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">Це початок вашої розмови. Напиши перше повідомлення.</div>}</div>
-        <div className="composer-wrap"><form className="composer" onSubmit={sendMessage}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Написати повідомлення…" maxLength={10000}/><button className="send" disabled={!draft.trim()}><Send size={17}/></button></form><div className="hint"><ShieldCheck size={12}/> Повідомлення синхронізуються через Supabase Realtime</div></div>
+        <div className="messages"><div className="date-pill">ZENX MESSENGER</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''}`}><div className="bubble">{editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{message.body}{message.sender_id === session.user.id && <div className="message-tools"><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></div>}</>}<div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div></div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">Це початок вашої розмови. Напиши перше повідомлення.</div>}</div><div className="composer-wrap"><form className="composer" onSubmit={sendMessage}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Написати повідомлення…" maxLength={10000}/><button className="send" disabled={!draft.trim()}><Send size={17}/></button></form><div className="hint"><ShieldCheck size={12}/> Повідомлення синхронізуються через Supabase Realtime</div></div>
       </> : <div className="welcome"><div className="auth-brand"><Atom size={36}/></div><h2>ZENX MESSENGER</h2><p>Обери чат або знайди контакт, щоб почати спілкування.</p><button className="auth-submit" onClick={openPeople}>Знайти людей</button></div>}
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice('')}>×</button></div>}
     </main> : activeTab === 'contacts' ? <main className="tab-screen"><header className="tab-heading"><div className="eyebrow">ZENX NETWORK</div><h1>Контакти</h1><p>Знайди людей та почни нову розмову.</p></header><div className="tab-search"><Search size={17}/><input placeholder="Пошук контактів…" value={query} onChange={e => setQuery(e.target.value)}/></div><div className="contacts-grid">{people.filter(p => (p.display_name + p.username).toLowerCase().includes(query.toLowerCase())).map(person => <div className="contact-card" key={person.id}><div className="avatar">{initials(person.display_name)}</div><div className="contact-copy"><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів. Нові акаунти з’являться тут після реєстрації.</div>}</div></main> : activeTab === 'settings' ? <main className="tab-screen"><header className="tab-heading"><div className="eyebrow">ZENX PERSONALIZATION</div><h1>Налаштування</h1><p>Налаштуй вигляд месенджера під себе.</p></header><section className="settings-section"><div className="settings-title"><Palette size={18}/><div><b>Теми оформлення</b><span>Обери стиль інтерфейсу</span></div></div><div className="theme-grid">
