@@ -32,7 +32,7 @@ export function MediaMessage({ body }: { body: string }) {
   useEffect(() => {
     let alive = true;
     if (!media || !supabase) return;
-    supabase.storage.from('chat-media').createSignedUrl(media.path, 3600)
+    supabase.storage.from('chat-media').createSignedUrl(media.path, 600)
       .then(({ data, error }) => {
         if (!alive) return;
         if (error || !data?.signedUrl) setFailed(true);
@@ -45,7 +45,7 @@ export function MediaMessage({ body }: { body: string }) {
   if (failed) return <span className="media-error">Файл недоступний або видалений</span>;
   if (!url) return <span className="media-loading"><LoaderCircle size={15} className="spin"/> Завантаження вкладення…</span>;
 
-  if (media.kind === 'image') return <a className="media-image-link" href={url} target="_blank" rel="noreferrer"><img className="media-image" src={url} alt={media.name}/></a>;
+  if (media.kind === 'image') return <a className="media-image-link" href={url} target="_blank" rel="noopener noreferrer"><img className="media-image" src={url} alt={media.name}/></a>;
   if (media.kind === 'video' || media.kind === 'circle') return <video className={media.kind === 'circle' ? 'media-circle' : 'media-video'} src={url} controls playsInline preload="metadata"/>;
   if (media.kind === 'voice') return <div className="voice-message"><div className="voice-icon"><Play size={15} fill="currentColor"/></div><div className="voice-content"><audio src={url} controls preload="metadata"/><span>{formatDuration(media.duration)} · Голосове повідомлення</span></div></div>;
   return <a className="media-file" href={url} target="_blank" rel="noreferrer" download={media.name}><span className="media-file-icon"><FileText size={20}/></span><span className="media-file-copy"><b>{media.name}</b><small>{formatSize(media.size)}</small></span><Download size={17}/></a>;
