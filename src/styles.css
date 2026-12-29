@@ -783,3 +783,37 @@ button:disabled{cursor:not-allowed}
 .theme-light .chat-folder-strip>button,.theme-light .chat-folder-chip-wrap>button:first-child,.theme-light .chat-folder-chip-wrap .chat-folder-delete{background:#f4f5fa;border-color:#e4e7f0;color:#59647b}
 .theme-light .chat-folder-select{background:#fff;color:#4e5870;border-color:#dce1ed}
 @media(max-width:650px){.chat-folder-strip{padding-left:10px;padding-right:10px}.chat-folder-select{max-width:70px;opacity:.9}}
+
+
+/* ZENX profile identity refresh */
+.profile-card-premium{position:relative;overflow:hidden;padding:0 22px 18px!important;border:1px solid #a18cff2b!important;background:linear-gradient(150deg,#1c2033,#111725 72%)!important}
+.profile-cover{height:106px;margin:0 -22px 0;position:relative;overflow:hidden;background:radial-gradient(ellipse at 72% 25%,#a18cff70,transparent 34%),radial-gradient(ellipse at 20% 100%,#4775b85c,transparent 48%),linear-gradient(120deg,#171a30,#282044 55%,#121b2d)}
+.profile-cover:before,.profile-cover:after{content:"";position:absolute;border:1px solid #ffffff20;border-radius:50%;width:180px;height:180px;right:14%;top:-105px;box-shadow:0 0 0 20px #ffffff05,0 0 0 42px #ffffff04}
+.profile-cover:after{width:100px;height:100px;right:23%;top:-62px}
+.profile-cover-mark{position:absolute;left:22px;bottom:13px;font-size:10px;letter-spacing:4px;font-weight:850;color:#ffffffa8}
+.profile-cover-orbit{position:absolute;width:8px;height:8px;right:24%;bottom:18px;border-radius:50%;background:#c7baff;box-shadow:0 0 22px 7px #a18cff9c}
+.profile-identity{display:flex;align-items:center;gap:13px;margin-top:-33px;position:relative;z-index:1}
+.profile-identity .profile-large{width:68px;height:68px;flex:none;margin:0;border:3px solid #171b2a;border-radius:22px;background:linear-gradient(145deg,#a18cff,#5368bd);box-shadow:0 8px 24px #0005;font-size:21px;position:relative}
+.profile-avatar-online{position:absolute;right:-2px;bottom:-2px;width:14px;height:14px;border:3px solid #171b2a;border-radius:50%;background:#45d49b}
+.profile-identity-copy{min-width:0;flex:1;padding-top:28px}
+.profile-identity-copy h2{margin:0;font-size:19px;letter-spacing:-.5px}
+.profile-identity-copy>span{display:block;margin-top:3px;color:#a7b0c6;font-size:11px}
+.profile-copy-id{width:34px;height:34px;display:grid;place-items:center;margin-top:25px;border:1px solid #ffffff18;border-radius:11px;background:#ffffff0a;color:#c9c1ff;cursor:pointer}
+.profile-email{display:block;margin-top:12px;color:#9ba6bd;font-size:11px}
+.profile-card-premium .profile-bio{margin:13px 0;color:#d0d5e3;font-size:12px;line-height:1.65}
+.profile-status-select{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid #ffffff14;border-radius:999px;background:#ffffff08}
+.profile-status-select select{border:0;outline:0;background:transparent;color:#bfc9db;font-size:10px}
+.profile-status-select select option{background:#171b2a;color:#fff}
+.profile-card-footer{display:flex;justify-content:space-between;gap:10px;margin-top:17px;padding-top:13px;border-top:1px solid #ffffff12;color:#8895ad;font-size:9px}
+.profile-card-footer span{display:flex;align-items:center;gap:5px}
+.profile-progress{margin-top:14px}
+.profile-progress-track{height:7px;overflow:hidden;border-radius:99px;background:#ffffff12}
+.profile-progress-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#6f80e7,#b18bff);box-shadow:0 0 15px #9883ff65;transition:width .3s ease}
+.profile-progress-meta{display:flex;justify-content:space-between;gap:8px;margin-top:9px;color:#929db4;font-size:10px}
+.profile-progress-meta b{color:#c5b8ff}
+.theme-light .profile-card-premium{background:linear-gradient(150deg,#fff,#f3f4fc)!important;border-color:#dfe2f4!important}
+.theme-light .profile-card-premium .profile-bio{color:#4d5870}
+.theme-light .profile-status-select{background:#f2f3fa;border-color:#e1e4ef}
+.theme-light .profile-status-select select{color:#515d76}
+.theme-light .profile-card-footer{border-color:#e5e7ef;color:#7b8498}
+@media(max-width:650px){.profile-card-premium{padding-left:16px!important;padding-right:16px!important}.profile-cover{margin-left:-16px;margin-right:-16px}.profile-identity-copy h2{font-size:17px}}
