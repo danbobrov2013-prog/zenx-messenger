@@ -1,0 +1,9 @@
+{
+  "appId": "com.zenx.messenger",
+  "appName": "ZENX MESSENGER",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
