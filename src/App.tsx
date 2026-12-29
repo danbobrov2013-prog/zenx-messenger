@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, SlidersHorizontal, Info, Reply, SmilePlus } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
@@ -195,6 +195,9 @@ export default function App() {
   const [pinnedChatIds, setPinnedChatIds] = useState<string[]>([]);
   const [pinnedOwner, setPinnedOwner] = useState<string | null>(null);
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [archivedChatIds, setArchivedChatIds] = useState<string[]>([]);
+  const [archiveOwner, setArchiveOwner] = useState<string | null>(null);
+  const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile' | 'gifts'>('chats');
   const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'glass');
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -245,6 +248,20 @@ export default function App() {
     setPinnedChatIds(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []);
     setPinnedOwner(userId);
   }, [session?.user.id]);
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId) { setArchivedChatIds([]); setArchiveOwner(null); return; }
+    let stored: unknown = [];
+    try { stored = JSON.parse(localStorage.getItem(`zenx-archived-chats:${userId}`) || '[]'); } catch { stored = []; }
+    setArchivedChatIds(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []);
+    setArchiveOwner(userId);
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    if (!session?.user.id || archiveOwner !== session.user.id) return;
+    try { localStorage.setItem(`zenx-archived-chats:${session.user.id}`, JSON.stringify(archivedChatIds)); } catch { /* Local archive remains available for this session. */ }
+  }, [archivedChatIds, archiveOwner, session?.user.id]);
 
   useEffect(() => {
     if (!session?.user.id || pinnedOwner !== session.user.id) return;
@@ -570,14 +587,22 @@ export default function App() {
 
 
   const visibleChats = useMemo(() => filtered
+    .filter(chat => showArchivedChats ? archivedChatIds.includes(chat.id) : !archivedChatIds.includes(chat.id))
     .filter(chat => !pinnedOnly || pinnedChatIds.includes(chat.id))
     .sort((a, b) => Number(pinnedChatIds.includes(b.id)) - Number(pinnedChatIds.includes(a.id))),
-    [filtered, pinnedOnly, pinnedChatIds]);
+    [filtered, pinnedOnly, pinnedChatIds, archivedChatIds, showArchivedChats]);
 
   function togglePinnedChat(chatId: string) {
     setPinnedChatIds(existing => existing.includes(chatId)
       ? existing.filter(id => id !== chatId)
       : [...existing, chatId]);
+  }
+
+  function toggleArchivedChat(chatId: string) {
+    setArchivedChatIds(existing => existing.includes(chatId)
+      ? existing.filter(id => id !== chatId)
+      : [...existing, chatId]);
+    if (activeId === chatId) setMobileChat(false);
   }
 
   const filteredSavedMessages = useMemo(() => savedMessages.filter(saved => {
@@ -913,15 +938,15 @@ export default function App() {
     {activeTab === 'chats' && <section className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
       <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={openPeople} aria-label="Контакти"><Plus size={19}/></button></header>
       <div className="search"><Search size={17}/><input placeholder="Пошук чатів…" value={query} onChange={e => { setQuery(e.target.value); setSearchActive(false); }} onKeyDown={e => { if (e.key === 'Enter') void searchAllMessages(); }}/>{query && <button className="search-clear" onClick={() => { setQuery(''); setSearchActive(false); setSearchResults([]); }} aria-label="Очистити пошук"><X size={14}/></button>}<button type="button" className="search-submit" onClick={() => void searchAllMessages()} disabled={searchBusy || query.trim().length < 2} aria-label="Искать сообщения" title="Искать сообщения">{searchBusy ? <LoaderCircle size={15} className="spin"/> : <Search size={15}/>}</button></div>
-      <div className="chat-filter-tabs" role="group" aria-label="Фільтр чатів"><button className={!pinnedOnly ? 'active' : ''} onClick={() => setPinnedOnly(false)}>Усі <span>{filtered.length}</span></button><button className={pinnedOnly ? 'active' : ''} onClick={() => setPinnedOnly(true)}><Pin size={12}/> Закріплені <span>{pinnedChatIds.filter(id => filtered.some(chat => chat.id === id)).length}</span></button></div>
+      <div className="chat-filter-tabs" role="group" aria-label="Фільтр чатів"><button className={!showArchivedChats && !pinnedOnly ? 'active' : ''} onClick={() => {setShowArchivedChats(false);setPinnedOnly(false);}}>Усі <span>{filtered.filter(chat => !archivedChatIds.includes(chat.id)).length}</span></button><button className={!showArchivedChats && pinnedOnly ? 'active' : ''} onClick={() => {setShowArchivedChats(false);setPinnedOnly(true);}}><Pin size={12}/> Закріплені <span>{pinnedChatIds.filter(id => filtered.some(chat => chat.id === id) && !archivedChatIds.includes(id)).length}</span></button><button className={showArchivedChats ? 'active' : ''} onClick={() => {setShowArchivedChats(true);setPinnedOnly(false);}}><Archive size={12}/> Архів <span>{archivedChatIds.filter(id => filtered.some(chat => chat.id === id)).length}</span></button></div>
       {searchActive && <div className="message-search-results">
         <div className="message-search-heading"><b>Результаты поиска</b><span>{searchBusy ? 'Ищем…' : searchResults.length + ' найдено'}</span></div>
         {!searchBusy && !searchResults.length && <div className="empty-state">Ничего не найдено. Попробуй другое слово.</div>}
         {searchResults.map(message => { const chat = chats.find(item => item.id === message.conversation_id); return <button type="button" className="message-search-result" key={message.id} onClick={() => openSearchResult(message)}><span className="message-search-chat">{chat ? chatName(chat) : 'Чат'} · {message.sender_id === session.user.id ? 'Ты' : 'Собеседник'}</span><span className="message-search-body">{chatPreview(message.body)}</span><time>{timeLabel(message.created_at)}</time></button>; })}
       </div>}<div className="chat-list" style={{ display: searchActive ? 'none' : undefined }}>{savedMessages.length >= 0 && (!query || savedMessages.some(saved => chatPreview(saved.message.body).toLowerCase().includes(query.toLowerCase()))) && <div className={`chat-row-wrap saved-chat-row ${activeId === '__saved_messages__' ? 'is-pinned' : ''}`}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === '__saved_messages__' ? 'chosen' : ''}`} onClick={() => { setActiveId('__saved_messages__'); setActiveTab('chats'); setMobileChat(true); }}><div className="avatar saved-avatar"><BookmarkCheck size={18}/></div><div className="chat-meta"><div className="chat-top"><b>Избранное</b><time>{savedMessages.length ? timeLabel(savedMessages[0].created_at) : ''}</time></div><div className="chat-bottom"><span>{savedMessages.length ? chatPreview(savedMessages[0].message.body) : 'Личные сохранённые сообщения'}</span></div></div></motion.button><span className="saved-count">{savedMessages.length}</span></div>}{visibleChats.map(chat => <div className={`chat-row-wrap ${pinnedChatIds.includes(chat.id) ? 'is-pinned' : ''}`} key={chat.id}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
         <div className="avatar">{initials(chatName(chat))}</div><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b>{pinnedChatIds.includes(chat.id) && <Pin size={12} className="chat-pinned-mark"/>}<time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{chatPreview(chat.messages.at(-1)?.body)}</span></div></div>
-      </motion.button><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button></div>)}
-      {!visibleChats.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : pinnedOnly ? 'Закріплених чатів поки немає.' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
+      </motion.button><div className="chat-row-actions"><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button><button className="chat-archive-button" type="button" aria-label={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} title={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} onClick={() => toggleArchivedChat(chat.id)}>{archivedChatIds.includes(chat.id) ? <ArchiveRestore size={15}/> : <Archive size={15}/>}</button></div></div>)}
+      {!visibleChats.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : showArchivedChats ? 'Архів порожній. Архівовані чати з’являться тут.' : pinnedOnly ? 'Закріплених чатів поки немає.' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
       <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.4.0</b></span></div>
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
