@@ -32,6 +32,11 @@ export default function App() {
   const [mobileChat, setMobileChat] = useState(false);
   const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile'>('chats');
   const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'glass');
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileName, setProfileName] = useState('');
+  const [profileUsername, setProfileUsername] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem('zenx-notifications') !== 'off');
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
@@ -60,6 +65,37 @@ export default function App() {
   }, [session?.user?.id]);
 
   useEffect(() => { if (session) loadChats(); else { setChats([]); setActiveId(null); } }, [session, loadChats]);
+
+  useEffect(() => {
+    if (!supabase || !session?.user.id) return;
+    let alive = true;
+    supabase.from('profiles').select('id,username,display_name,avatar_url').eq('id', session.user.id).single()
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) { setNotice(error.message); return; }
+        const row = data as Profile;
+        setProfile(row); setProfileName(row.display_name); setProfileUsername(row.username);
+      });
+    return () => { alive = false; };
+  }, [session?.user.id]);
+
+  async function saveProfile(event: React.FormEvent) {
+    event.preventDefault();
+    if (!supabase || !session?.user.id) return;
+    const cleanName = profileName.trim();
+    const cleanUsername = profileUsername.trim().toLowerCase().replace(/^@/, '');
+    if (cleanName.length < 1 || cleanName.length > 60) { setNotice('Ім’я має містити від 1 до 60 символів.'); return; }
+    if (!/^[a-z0-9_]{3,24}$/.test(cleanUsername)) { setNotice('ZENX ID: 3–24 символи, лише латинські літери, цифри та _.'); return; }
+    setProfileBusy(true); setNotice('');
+    const { data, error } = await supabase.from('profiles').update({ display_name: cleanName, username: cleanUsername }).eq('id', session.user.id).select('id,username,display_name,avatar_url').single();
+    if (error) setNotice(error.code === '23505' ? 'Цей ZENX ID уже зайнятий.' : error.message);
+    else { setProfile(data as Profile); setNotice('Профіль успішно оновлено.'); }
+    setProfileBusy(false);
+  }
+
+  function toggleNotifications() {
+    setNotificationsEnabled(value => { localStorage.setItem('zenx-notifications', value ? 'off' : 'on'); return !value; });
+  }
 
   useEffect(() => {
     const client = supabase;
@@ -202,7 +238,7 @@ export default function App() {
       <button className={`theme-card midnight-preview ${theme === 'midnight' ? 'active' : ''}`} onClick={() => setTheme('midnight')}><span className="theme-swatch"><i/><i/><i/></span><b>Midnight</b><small>Глибокий синій</small>{theme === 'midnight' && <Check size={16}/>}</button>
       <button className={`theme-card dark-preview ${theme === 'dark' ? 'active' : ''}`} onClick={() => setTheme('dark')}><span className="theme-swatch"><i/><i/><i/></span><b>Classic Dark</b><small>Стриманий темний</small>{theme === 'dark' && <Check size={16}/>}</button>
       <button className={`theme-card light-preview ${theme === 'light' ? 'active' : ''}`} onClick={() => setTheme('light')}><span className="theme-swatch"><i/><i/><i/></span><b>Light</b><small>Світлий мінімалізм</small>{theme === 'light' && <Check size={16}/>}</button>
-      </div></section><section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Сповіщення</b><span>Налаштування сповіщень з’являться в наступному оновленні</span></div></div><div className="settings-row"><span>Синхронізація повідомлень</span><strong>Увімкнено</strong></div><div className="settings-row"><span>Версія застосунку</span><strong>1.1.0</strong></div></section></main> : <main className="tab-screen profile-screen"><header className="tab-heading"><div className="eyebrow">ZENX ACCOUNT</div><h1>Профіль</h1><p>Твій обліковий запис ZENX.</p></header><div className="profile-card"><div className="profile-large">{initials(session.user.email ?? 'Z')}</div><h2>{session.user.user_metadata?.display_name ?? 'ZENX User'}</h2><span>{session.user.email}</span><div className="profile-id">ZENX ID · {session.user.id.slice(0, 8)}</div><div className="profile-status"><span className="pulse"/> Акаунт активний</div></div><section className="settings-section"><div className="settings-row"><span><Lock size={16}/> Захист облікового запису</span><strong>Supabase Auth</strong></div><button className="logout-row" onClick={signOut}><LogOut size={17}/> Вийти з акаунта <ChevronRight size={17}/></button></section></main>}
+      </div></section><section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Сповіщення</b><span>Локальна настройка інтерфейсу</span></div></div><div className="settings-row"><span>Сповіщення в інтерфейсі</span><button type="button" className={`toggle-switch ${notificationsEnabled ? 'on' : ''}`} role="switch" aria-checked={notificationsEnabled} onClick={toggleNotifications}><i/></button></div><div className="settings-row"><span>Синхронізація повідомлень</span><strong>Увімкнено</strong></div><div className="settings-row"><span>Версія застосунку</span><strong>1.1.0</strong></div></section></main> : <main className="tab-screen profile-screen"><header className="tab-heading"><div className="eyebrow">ZENX ACCOUNT</div><h1>Профіль</h1><p>Твій обліковий запис ZENX.</p></header><div className="profile-card"><div className="profile-large">{initials(profile?.display_name ?? session.user.email ?? 'Z')}</div><h2>{profile?.display_name ?? 'Завантаження профілю…'}</h2><span>{session.user.email}</span><div className="profile-id">ZENX ID · @{profile?.username ?? '...'}</div><div className="profile-status"><span className="pulse"/> Акаунт активний</div></div><form className="settings-section profile-edit" onSubmit={saveProfile}><div className="settings-title"><UserRound size={18}/><div><b>Редагувати профіль</b><span>Ім’я та унікальний ZENX ID</span></div></div><label className="auth-field"><span>Відображуване ім’я</span><div className="auth-input-wrap"><input value={profileName} onChange={e => setProfileName(e.target.value)} maxLength={60} placeholder="Твоє ім’я"/></div></label><label className="auth-field"><span>ZENX ID</span><div className="auth-input-wrap"><span className="username-prefix">@</span><input value={profileUsername} onChange={e => setProfileUsername(e.target.value)} maxLength={24} placeholder="username"/></div></label><button className="profile-save" disabled={profileBusy || !profile}>{profileBusy ? 'Зберігаємо…' : 'Зберегти зміни'}</button></form><section className="settings-section"><div className="settings-row"><span><Lock size={16}/> Захист облікового запису</span><strong>Supabase Auth</strong></div><button className="logout-row" onClick={signOut}><LogOut size={17}/> Вийти з акаунта <ChevronRight size={17}/></button></section></main>}
     <aside className="details"><div className="detail-top"><span>ОБЛІКОВИЙ ЗАПИС</span><button className="icon-btn" onClick={() => setActiveTab('profile')}><UserCircle size={17}/></button></div><div className="detail-avatar">{initials(session.user.email ?? 'Z')}</div><h2>{session.user.email}</h2><p>ZENX ID · {session.user.id.slice(0, 8)}</p><div className="online-label">● Авторизовано</div><div className="detail-section"><b>Безпека</b><div className="info-item"><span>Сесія</span><strong>Активна</strong></div><div className="info-item"><span>Сховище</span><strong>Supabase</strong></div></div><div className="detail-card"><ShieldCheck size={18}/><div><b>ZENX Shield</b><span>Доступ контролюється RLS</span></div></div></aside>
     <nav className="bottom-nav">
       <button className={activeTab === 'chats' ? 'active' : ''} onClick={() => {setActiveTab('chats');setMobileChat(false);}}><MessageCircle size={20}/><span>Чати</span></button>
