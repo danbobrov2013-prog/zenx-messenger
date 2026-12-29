@@ -126,6 +126,9 @@ export default function App() {
   const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
   const [reactionPickerFor, setReactionPickerFor] = useState<number | null>(null);
   const [reactionBusyKey, setReactionBusyKey] = useState<string | null>(null);
+  const [peerOnline, setPeerOnline] = useState(false);
+  const [peerTyping, setPeerTyping] = useState(false);
+  const typingTimeoutRef = useRef<number | null>(null);
   const [people, setPeople] = useState<Profile[]>([]);
   const [showPeople, setShowPeople] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -439,6 +442,36 @@ export default function App() {
     return () => { alive = false; void client.removeChannel(channel); };
   }, [session?.user.id, current?.id, current?.kind]);
 
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    const conversationId = activeTab === 'chats' && current?.kind !== 'saved' ? current?.id : null;
+    const peerId = current?.kind === 'direct' ? otherMembers(current)[0]?.id : null;
+    if (!client || !userId || !conversationId) { setPeerOnline(false); setPeerTyping(false); return; }
+    let alive = true;
+    const channel = client.channel(`zenx-live-${conversationId}`, { config: { presence: { key: userId } } })
+      .on('presence', { event: 'sync' }, () => {
+        if (!alive) return;
+        const state = channel.presenceState() as Record<string, Array<{ user_id?: string }>>;
+        setPeerOnline(Boolean(peerId && state[peerId]?.length));
+      })
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!alive || !peerId || payload?.user_id !== peerId) return;
+        setPeerTyping(Boolean(payload.is_typing));
+      })
+      .subscribe(async status => {
+        if (status === 'SUBSCRIBED') {
+          await channel.track({ user_id: userId, online_at: new Date().toISOString() });
+        }
+      });
+    return () => {
+      alive = false;
+      if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current);
+      void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: false } });
+      void client.removeChannel(channel);
+    };
+  }, [session?.user.id, activeTab, current?.id, current?.kind]);
+
   const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
 
   useEffect(() => {
@@ -711,6 +744,19 @@ export default function App() {
     }
     setReactionBusyKey(null);
   }
+  function notifyTyping(value: string) {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId || !current || current.kind === 'saved') return;
+    const channel = client.channel(`zenx-live-${current.id}`);
+    void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: Boolean(value.trim()) } });
+    if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current);
+    if (value.trim()) typingTimeoutRef.current = window.setTimeout(() => {
+      void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: false } });
+      typingTimeoutRef.current = null;
+    }, 1800);
+  }
+
   async function sendMessage(event?: React.FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
@@ -766,7 +812,7 @@ export default function App() {
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
-        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span>{current.kind === 'saved' ? 'Твій особистий простір' : 'Доступ лише учасникам'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => setGiftOpen(true)} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
+        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><div className="avatar small">{initials(chatName(current))}</div><div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : 'Доступ лише учасникам'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => setGiftOpen(true)} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
         <div className="messages"><div className="date-pill">{current.kind === 'saved' ? 'ТВОЯ ЛИЧНАЯ БИБЛИОТЕКА' : 'ZENX MESSENGER'}</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
             {current.kind === 'saved' && (() => { const origin = chats.find(chat => chat.id === message.conversation_id); const saved = savedMessages.find(item => item.message_id === message.id); return <div className="saved-origin"><span>Сохранено из · {origin ? chatName(origin) : 'Недоступный чат'}</span><button type="button" onClick={() => saved && openSavedMessage(saved)}>Перейти к оригиналу <ArrowRight size={12}/></button></div>; })()}
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
@@ -779,7 +825,7 @@ export default function App() {
           <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
           {replyTarget && <div className="reply-composer"><Reply size={16}/><div><b>Ответ на сообщение</b><span>{chatPreview(replyTarget.body)}</span></div><button type="button" onClick={() => setReplyTarget(null)} aria-label="Отменить ответ"><X size={15}/></button></div>}<form className="composer" onSubmit={sendMessage}>
             <button type="button" className="compose-icon" disabled={uploadBusy || Boolean(recordingKind)} onClick={() => fileInputRef.current?.click()} aria-label="Прикріпити файл" title="Фото, відео або файл"><Paperclip size={18}/></button>
-            <input value={draft} onChange={e => setDraft(e.target.value)} placeholder={uploadBusy ? 'Завантаження вкладення…' : 'Написати повідомлення…'} maxLength={10000}/>
+            <input value={draft} onChange={e => { setDraft(e.target.value); notifyTyping(e.target.value); }} placeholder={uploadBusy ? 'Завантаження вкладення…' : 'Написати повідомлення…'} maxLength={10000}/>
             <button type="button" className={recordingKind === 'voice' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('voice')} aria-label="Голосове повідомлення" title="Голосове повідомлення">{recordingKind === 'voice' ? <StopCircle size={18}/> : <Mic size={18}/>}</button>
             <button type="button" className={recordingKind === 'circle' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('circle')} aria-label="Відеокружок" title="Відеокружок">{recordingKind === 'circle' ? <StopCircle size={18}/> : <Camera size={18}/>}</button>
             <button className="send" disabled={!draft.trim() || uploadBusy}><Send size={17}/></button>
