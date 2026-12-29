@@ -138,7 +138,14 @@ export function useWebRTCCall(
   useEffect(() => {
     if (!client || !userId || !conversationId || !recipientId) return;
     let active = true;
+    let polling = false;
     const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        await client.from('call_signals').delete()
+          .eq('recipient_id', userId)
+          .lt('created_at', new Date(Date.now() - 120000).toISOString());
       const { data, error } = await client.from('call_signals')
         .select('id,sender_id,event_type,payload,created_at')
         .eq('conversation_id', conversationId)
@@ -166,6 +173,9 @@ export function useWebRTCCall(
           stopMedia(); setCallerId(null); setStatus('ended');
         }
         await client.from('call_signals').delete().eq('id', raw.id);
+      }
+      } finally {
+        polling = false;
       }
     };
     void poll();
