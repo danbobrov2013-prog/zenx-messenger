@@ -78,3 +78,24 @@
 /* ZENX virtual gifts */
 .gift-action{color:#d5a6ff!important}.gift-wallet-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}.gift-wallet-stats>div{display:grid;gap:5px;padding:15px;border:1px solid var(--border,#30364a);border-radius:14px;background:var(--surface,#0d111c)}.gift-wallet-stats strong{font-size:24px;color:var(--accent,#b7a8ff)}.gift-wallet-stats span,.gift-wallet>p{font-size:10px;color:var(--muted,#8992aa)}.gift-wallet>p{line-height:1.5;margin:13px 0 0}
 .gift-modal{max-width:460px}.gift-balance{padding:12px 14px;border:1px solid #9a7cff55;border-radius:12px;background:#8d72ff18;color:var(--text,#f4f5ff);font-size:12px}.gift-balance b{color:#c7b8ff}.gift-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}.gift-item{display:flex;flex-direction:column;align-items:center;gap:7px;padding:14px 8px;border:1px solid var(--border,#30364a);border-radius:15px;background:var(--surface,#0d111c);color:var(--text,#f4f5ff);cursor:pointer;transition:.18s}.gift-item:enabled:active{transform:scale(.96)}.gift-item:disabled{opacity:.42;cursor:not-allowed}.gift-item>span{font-size:29px}.gift-item>b{font-size:11px}.gift-item>small{font-size:10px;color:var(--accent,#b7a8ff)}.gift-note{margin-top:8px}.gift-unavailable{padding:12px;border-radius:12px;background:#f0b45b14;color:#e8c48e;font-size:11px;line-height:1.5}
+
+/* Animated CSS 3D gift objects */
+.gift-grid{perspective:900px}
+.gift-item{overflow:hidden;min-height:145px;justify-content:flex-end;position:relative}
+.gift-3d{height:82px;width:100%;display:grid;place-items:center;position:relative;perspective:420px;isolation:isolate}
+.gift-3d-shadow{position:absolute;width:56px;height:13px;bottom:5px;border-radius:50%;background:#0008;filter:blur(7px);transform:rotateX(65deg)}
+.gift-3d-box{position:relative;width:48px;height:43px;transform-style:preserve-3d;transform:rotateX(-12deg) rotateY(-28deg);animation:gift-float 3.2s ease-in-out infinite}
+.gift-item:nth-child(2n) .gift-3d-box{animation-delay:-.9s}.gift-item:nth-child(3n) .gift-3d-box{animation-delay:-1.7s}
+.gift-face{position:absolute;box-sizing:border-box;border:1px solid #ffffff55;backface-visibility:visible}
+.gift-front{inset:0;background:linear-gradient(145deg,var(--gift-light,#e8a8ff),var(--gift-main,#8755e9) 65%,var(--gift-dark,#5731a8));display:grid;place-items:center;transform:translateZ(9px);box-shadow:inset 0 1px 9px #fff5}
+.gift-front span{font-size:21px;filter:drop-shadow(0 3px 3px #0007);transform:translateZ(3px)}
+.gift-side{width:18px;height:43px;left:48px;top:0;background:linear-gradient(90deg,var(--gift-main,#8755e9),var(--gift-dark,#5731a8));transform:rotateY(90deg);transform-origin:left center}
+.gift-top{width:48px;height:18px;left:0;top:-18px;background:linear-gradient(130deg,var(--gift-light,#e8a8ff),var(--gift-main,#8755e9));transform:rotateX(90deg);transform-origin:bottom center}
+.gift-ribbon{position:absolute;background:linear-gradient(90deg,#fff8,#fff2);box-shadow:0 0 7px #fff4}
+.gift-ribbon-v{width:8px;height:43px;left:20px;top:0;transform:translateZ(10px)}
+.gift-ribbon-h{height:7px;width:48px;left:0;top:17px;transform:translateZ(10px)}
+.gift-3d-heart{--gift-light:#ffb3d2;--gift-main:#e84f91;--gift-dark:#9d205e}.gift-3d-flower{--gift-light:#ffe2a0;--gift-main:#d88a43;--gift-dark:#98532c}.gift-3d-star{--gift-light:#fff0a3;--gift-main:#d9a52d;--gift-dark:#93651c}.gift-3d-rocket{--gift-light:#a7e9ff;--gift-main:#397edb;--gift-dark:#19427f}.gift-3d-crown{--gift-light:#ffe69b;--gift-main:#bd8c28;--gift-dark:#79521a}.gift-3d-spark{--gift-light:#c5b2ff;--gift-main:#865ce8;--gift-dark:#4c329e}
+@keyframes gift-float{0%,100%{transform:translateY(1px) rotateX(-12deg) rotateY(-28deg)}50%{transform:translateY(-7px) rotateX(-8deg) rotateY(-16deg)}}
+@media(hover:hover){.gift-item:hover .gift-3d-box{animation-duration:1.2s;transform:rotateX(-4deg) rotateY(18deg) scale(1.12)}}
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
+.compact-mode .chat-row{padding-top:8px;padding-bottom:8px;min-height:58px}.compact-mode .messages{gap:7px}.compact-mode .bubble{padding:9px 12px}
