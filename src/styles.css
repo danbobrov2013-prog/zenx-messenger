@@ -740,3 +740,17 @@ button:disabled{cursor:not-allowed}
 .theme-light .achievement-notice{background:#f0edff;color:#574c9a;border-color:#d8d0ff}
 @media(max-width:700px){.achievement-grid{grid-template-columns:1fr;gap:9px}.achievement-card{grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:11px}.achievement-icon{width:40px;height:40px;font-size:19px}.achievement-card>button{min-width:68px;padding:8px 7px}}
 @media(prefers-reduced-motion:reduce){.achievement-board,.achievement-card:before,.achievement-card.ready .achievement-icon,.achievement-notice{animation:none!important}.achievement-progress i,.achievement-card>button{transition:none!important}}
+
+
+/* Gift catalog discovery controls */
+.gift-shop-tools{display:flex;gap:9px;max-width:920px;margin:0 0 12px}
+.gift-search{display:flex;align-items:center;gap:9px;flex:1;min-width:0;height:40px;padding:0 12px;border:1px solid #ffffff19;border-radius:12px;background:#ffffff07;color:#9e9ab7;transition:border-color .2s,box-shadow .2s}
+.gift-search:focus-within{border-color:#a994ff85;box-shadow:0 0 0 3px #a994ff15}
+.gift-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:11px}
+.gift-search input::placeholder{color:#85869a}
+.gift-search button{border:0;background:transparent;color:inherit;font-size:18px;cursor:pointer}
+.gift-shop-tools select{max-width:205px;min-width:0;padding:0 10px;border:1px solid #ffffff19;border-radius:12px;background:#171722;color:#c6c4d6;font-size:10px;outline:0}
+.theme-light .gift-search{background:#fff;border-color:#e4e2ed;color:#68647e}
+.theme-light .gift-shop-tools select{background:#fff;color:#4e4a62;border-color:#e4e2ed}
+@media(max-width:560px){.gift-shop-tools{gap:7px}.gift-shop-tools select{max-width:145px;width:39%;font-size:9px;padding:0 6px}.gift-search{padding:0 9px}}
+@media(prefers-reduced-motion:reduce){.gift-search{transition:none}}
