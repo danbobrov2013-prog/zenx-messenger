@@ -29,7 +29,9 @@ export default function App() {
   const [people, setPeople] = useState<Profile[]>([]);
   const [showPeople, setShowPeople] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [mobileChat, setMobileChat] = useState(false);\n  const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile'>('chats');\n  const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'glass');
+  const [mobileChat, setMobileChat] = useState(false);
+  const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile'>('chats');
+  const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'glass');
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
@@ -78,7 +80,9 @@ export default function App() {
     return () => { void client.removeChannel(channel); };
   }, [session?.user?.id, loadChats]);
 
-  useEffect(() => { localStorage.setItem('zenx-theme', theme); }, [theme]);\n\n  const current = chats.find(chat => chat.id === activeId) ?? null;
+  useEffect(() => { localStorage.setItem('zenx-theme', theme); }, [theme]);
+
+  const current = chats.find(chat => chat.id === activeId) ?? null;
   const otherMembers = (chat: Chat) => chat.members.filter(member => member.id !== session?.user.id);
   const chatName = (chat: Chat) => chat.kind === 'direct'
     ? otherMembers(chat)[0]?.display_name ?? otherMembers(chat)[0]?.username ?? 'Новий чат'
