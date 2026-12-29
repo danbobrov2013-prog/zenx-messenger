@@ -48,7 +48,7 @@ function Gift3D({ item, reducedMotion }: { item: GiftItem; reducedMotion: boolea
     const bodyMat = new THREE.MeshPhysicalMaterial({color:main,metalness:.28,roughness:.2,clearcoat:1,clearcoatRoughness:.1});
     const sideMat = new THREE.MeshPhysicalMaterial({color:dark,metalness:.48,roughness:.22,clearcoat:1});
     const ribbonMat = new THREE.MeshPhysicalMaterial({color:ribbon,metalness:.72,roughness:.16,clearcoat:1});
-    const addMesh = (geometry: THREE.BufferGeometry, material = bodyMat, y = 0) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.y = y; group.add(mesh); return mesh; };
+    const addMesh = (geometry: THREE.BufferGeometry, material: THREE.Material = bodyMat, y = 0) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.y = y; group.add(mesh); return mesh; };
     if (item.code === 'heart') {
       const shape = new THREE.Shape(); shape.moveTo(0,-.48); shape.bezierCurveTo(-.18,-.28,-.72,.08,-.58,.48); shape.bezierCurveTo(-.43,.83,-.08,.76,0,.48); shape.bezierCurveTo(.22,.82,.56,.72,.62,.42); shape.bezierCurveTo(.7,.08,.2,-.28,0,-.48);
       const heart = addMesh(new THREE.ExtrudeGeometry(shape,{depth:.22,bevelEnabled:true,bevelSegments:4,steps:1,bevelSize:.07,bevelThickness:.07}),bodyMat,-.02); heart.rotation.z=Math.PI; heart.scale.set(1.05,1.05,1);
