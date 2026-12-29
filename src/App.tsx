@@ -338,14 +338,15 @@ export default function App() {
 
 
   useEffect(() => {
-    if (!session?.user.id) { setAchievementClaims([]); setAchievementStats({messages:0,chats:0,giftsSent:0,giftKinds:0}); return; }
+    const client = supabase;
+    if (!client || !session?.user.id) { setAchievementClaims([]); setAchievementStats({messages:0,chats:0,giftsSent:0,giftKinds:0}); return; }
     let alive = true;
     const loadAchievements = async () => {
       const [messages, chatsCount, sent, claims] = await Promise.all([
-        supabase.from('messages').select('id',{count:'exact',head:true}).eq('sender_id',session.user.id),
-        supabase.from('conversation_members').select('conversation_id',{count:'exact',head:true}).eq('user_id',session.user.id),
-        supabase.from('user_gifts').select('id',{count:'exact',head:true}).eq('sender_id',session.user.id),
-        supabase.from('achievement_claims').select('achievement_code,reward_coins,claimed_at').eq('user_id',session.user.id),
+        client.from('messages').select('id',{count:'exact',head:true}).eq('sender_id',session.user.id),
+        client.from('conversation_members').select('conversation_id',{count:'exact',head:true}).eq('user_id',session.user.id),
+        client.from('user_gifts').select('id',{count:'exact',head:true}).eq('sender_id',session.user.id),
+        client.from('achievement_claims').select('achievement_code,reward_coins,claimed_at').eq('user_id',session.user.id),
       ]);
       if (!alive) return;
       setAchievementStats({messages:messages.count ?? 0,chats:chatsCount.count ?? 0,giftsSent:sent.count ?? 0,giftKinds:giftInventory.filter(x=>x.quantity>0).length});
@@ -356,13 +357,13 @@ export default function App() {
   }, [session?.user.id, giftInventory, chats]);
 
   async function claimAchievement(code: AchievementCode) {
-    if (!session || achievementBusy) return;
+    if (!supabase || !session || achievementBusy) return;
     setAchievementBusy(code); setAchievementNotice('');
     const {data,error} = await supabase.rpc('claim_achievement',{p_code:code});
     if (error) { setAchievementNotice(error.message.includes('requirements') ? 'Поки що умови не виконані.' : 'Не вдалося отримати нагороду. Спробуй пізніше.'); setAchievementBusy(null); return; }
     const result = data as {claimed?:boolean;already_claimed?:boolean;coins?:number;reward?:number};
     if (typeof result.coins === 'number') setWalletCoins(result.coins);
-    const {data:claims} = await supabase.from('achievement_claims').select('achievement_code,reward_coins,claimed_at').eq('user_id',session.user.id);
+    const {data:claims} = await client.from('achievement_claims').select('achievement_code,reward_coins,claimed_at').eq('user_id',session.user.id);
     if (claims) setAchievementClaims(claims as AchievementClaim[]);
     setAchievementNotice(result.already_claimed ? 'Цю нагороду вже отримано.' : 'Нагороду додано до твого балансу!');
     setAchievementBusy(null);
