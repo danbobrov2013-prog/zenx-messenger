@@ -449,8 +449,11 @@ export default function App() {
   }
 
   async function toggleRecording(kind: 'voice' | 'circle') {
-    if (recordingKind === kind) { if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop(); return; }
-    if (recordingKind) mediaRecorderRef.current?.stop();
+    if (recordingKind) {
+      if (recordingKind === kind && mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+      else if (recordingKind !== kind) setNotice('Спочатку заверши поточний запис.');
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setNotice('Запис недоступний у цьому браузері або потрібен дозвіл на мікрофон/камеру.');
       return;
@@ -485,7 +488,7 @@ export default function App() {
       setRecordingKind(kind);
       if (kind === 'circle') recordingTimerRef.current = window.setTimeout(() => {
         if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
-      }, 60000);
+      }, kind === 'circle' ? 60000 : 300000);
     } catch (error) {
       console.error(error);
       setNotice('Не вдалося отримати доступ до камери або мікрофона. Перевір дозволи застосунку.');
