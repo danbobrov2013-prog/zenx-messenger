@@ -9,6 +9,7 @@ type Profile = { id: string; username: string; display_name: string; avatar_url:
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string };
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
+type GiftInventoryItem = { gift_code: string; quantity: number };
 const giftFallback: GiftItem[] = [{code:'spark',title:'Іскра',emoji:'✨',price:5},{code:'heart',title:'Серце',emoji:'💜',price:10},{code:'flower',title:'Квітка',emoji:'🌷',price:15},{code:'star',title:'Зірка',emoji:'⭐',price:20},{code:'rocket',title:'Ракета',emoji:'🚀',price:35},{code:'crown',title:'Корона',emoji:'👑',price:50}];
 
 
@@ -133,6 +134,9 @@ export default function App() {
   const [receivedGifts, setReceivedGifts] = useState(0);
   const [giftNote, setGiftNote] = useState('');
   const [giftBusy, setGiftBusy] = useState(false);
+  const [giftInventory, setGiftInventory] = useState<GiftInventoryItem[]>([]);
+  const [giftStoreTab, setGiftStoreTab] = useState<'shop' | 'inventory'>('shop');
+  const [selectedGift, setSelectedGift] = useState<GiftItem | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingMessageBody, setEditingMessageBody] = useState('');
   const [messageActionBusy, setMessageActionBusy] = useState(false);
@@ -172,14 +176,35 @@ export default function App() {
       supabase.from('wallets').select('coins').eq('user_id', session.user.id).maybeSingle(),
       supabase.from('user_gifts').select('id', { count: 'exact', head: true }).eq('recipient_id', session.user.id),
       supabase.from('gift_catalog').select('code,title,emoji,price').eq('active', true).order('price'),
-    ]).then(([wallet, gifts, catalog]) => {
+      supabase.from('gift_inventory').select('gift_code,quantity').eq('user_id', session.user.id).order('gift_code'),
+    ]).then(([wallet, gifts, catalog, inventory]) => {
       if (!alive) return;
       if (!wallet.error && wallet.data) setWalletCoins(wallet.data.coins);
       if (!gifts.error) setReceivedGifts(gifts.count ?? 0);
       if (!catalog.error && catalog.data?.length) setGiftCatalog(catalog.data as GiftItem[]);
+      if (!inventory.error && inventory.data) setGiftInventory(inventory.data as GiftInventoryItem[]);
     });
     return () => { alive = false; };
   }, [session?.user.id]);
+
+
+  async function buyGift(item: GiftItem) {
+    if (!supabase || !session?.user.id) return;
+    setGiftBusy(true); setNotice('');
+    const { error } = await supabase.rpc('buy_gift', { p_gift_code: item.code, p_quantity: 1 });
+    if (error) setNotice(error.message);
+    else {
+      setNotice('Подарунок «' + item.title + '» додано до колекції!');
+      const [{ data: wallet }, { data: inventory }] = await Promise.all([
+        supabase.from('wallets').select('coins').eq('user_id', session.user.id).maybeSingle(),
+        supabase.from('gift_inventory').select('gift_code,quantity').eq('user_id', session.user.id).order('gift_code'),
+      ]);
+      if (wallet) setWalletCoins(wallet.coins);
+      if (inventory) setGiftInventory(inventory as GiftInventoryItem[]);
+      setSelectedGift(null);
+    }
+    setGiftBusy(false);
+  }
 
   async function sendGift(item: GiftItem) {
     if (!supabase || !current || !session?.user.id) return;
@@ -418,7 +443,8 @@ export default function App() {
       <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}><Settings size={20}/><span>Налаштування</span></button>
       <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => setActiveTab('profile')}><UserCircle size={20}/><span>Профіль</span></button>
     </nav>
-    {giftOpen && <div className="modal-backdrop" onClick={() => setGiftOpen(false)}><section className="people-modal gift-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX GIFT STORE</div><h2>Надіслати подарунок</h2></div><button className="icon-btn" onClick={() => setGiftOpen(false)}>×</button></header><div className="gift-balance">✨ Баланс: <b>{walletCoins ?? '—'} ZENX Coins</b></div>{walletCoins === null && <p className="gift-unavailable">Модуль подарунків очікує активації в базі даних. Після застосування міграції гаманець стане доступним.</p>}<div className="gift-grid">{giftCatalog.map(item => <button key={item.code} className="gift-item" disabled={giftBusy || walletCoins === null || walletCoins < item.price} onClick={() => void sendGift(item)}><Gift3D item={item} reducedMotion={reducedMotion}/><b>{item.title}</b><small>{item.price} coins</small></button>)}</div><label className="auth-field gift-note"><span>Побажання (необов’язково)</span><div className="auth-input-wrap"><input value={giftNote} onChange={e => setGiftNote(e.target.value)} maxLength={120} placeholder="Додай коротке повідомлення…"/></div></label></section></div>}
+    {giftOpen && <div className="modal-backdrop" onClick={() => setGiftOpen(false)}><section className="people-modal gift-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX GIFT STORE</div><h2>Надіслати подарунок</h2></div><button className="icon-btn" onClick={() => setGiftOpen(false)}>×</button></header><div className="gift-balance"><span>✨ Баланс</span><b>{walletCoins ?? '—'} ZENX Coins</b></div><div className="gift-store-tabs"><button className={giftStoreTab === 'shop' ? 'active' : ''} onClick={() => setGiftStoreTab('shop')}>Магазин</button><button className={giftStoreTab === 'inventory' ? 'active' : ''} onClick={() => setGiftStoreTab('inventory')}>Моя колекція <i>{giftInventory.reduce((sum,item)=>sum+item.quantity,0)}</i></button></div>{walletCoins === null && <p className="gift-unavailable">Для покупок потрібна активація серверної системи подарунків у Supabase.</p>}{giftStoreTab === 'shop' ? <div className="gift-grid">{giftCatalog.map(item => <button key={item.code} className="gift-item" onClick={() => setSelectedGift(item)}><Gift3D item={item} reducedMotion={reducedMotion}/><b>{item.title}</b><small>{item.price} coins</small><span className="gift-card-cta">Переглянути</span></button>)}</div> : <div className="gift-inventory-grid">{giftInventory.map(entry => { const item = giftCatalog.find(g => g.code === entry.gift_code); return item ? <div className="gift-inventory-card" key={entry.gift_code}><Gift3D item={item} reducedMotion={reducedMotion}/><div><b>{item.title}</b><span>У колекції: {entry.quantity}</span></div>{current && <button disabled={giftBusy} onClick={() => void sendGift(item)}>Надіслати</button>}</div> : null; })}{!giftInventory.length && <div className="gift-empty"><Gift size={30}/><b>Колекція поки порожня</b><span>Відкрий магазин і придбай перший подарунок.</span><button onClick={() => setGiftStoreTab('shop')}>Відкрити магазин</button></div>}</div>}{giftStoreTab === 'shop' && <label className="auth-field gift-note"><span>Побажання до наступного подарунка</span><div className="auth-input-wrap"><input value={giftNote} onChange={e => setGiftNote(e.target.value)} maxLength={120} placeholder="Додай коротке повідомлення…"/></div></label></section></div>}
+    {selectedGift && <div className="modal-backdrop gift-detail-backdrop" onClick={() => setSelectedGift(null)}><section className="gift-detail-modal" onClick={e => e.stopPropagation()}><button className="icon-btn gift-detail-close" onClick={() => setSelectedGift(null)}><X size={18}/></button><div className="gift-detail-stage"><div className="gift-detail-aura"/><Gift3D item={selectedGift} reducedMotion={reducedMotion}/></div><div className="eyebrow">ZENX COLLECTIBLES</div><h2>{selectedGift.title}</h2><p>Колекційний 3D-подарунок для твоїх розмов.</p><div className="gift-detail-price"><span>Ціна</span><b>{selectedGift.price} ZENX Coins</b></div><button className="auth-submit" disabled={giftBusy || walletCoins === null || walletCoins < selectedGift.price} onClick={() => void buyGift(selectedGift)}>{giftBusy ? 'Обробляємо…' : walletCoins !== null && walletCoins < selectedGift.price ? 'Недостатньо монет' : 'Придбати подарунок'}</button></section></div>}
     {showPeople && <div className="modal-backdrop" onClick={() => setShowPeople(false)}><section className="people-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX NETWORK</div><h2>Знайти людей</h2></div><button className="icon-btn" onClick={() => setShowPeople(false)}>×</button></header><div className="people-list">{people.map(person => <div className="person-row" key={person.id}><div className="avatar">{initials(person.display_name)}</div><div><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)} disabled={busy}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів.</div>}</div></section></div>}
   </div>;
 }
