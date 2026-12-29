@@ -767,3 +767,19 @@ button:disabled{cursor:not-allowed}
 .theme-light .chat-archive-button{color:#737d94}
 .theme-light .chat-archive-button:hover{color:#4d5fa5;background:#e9edff;border-color:#d8def8}
 @media(max-width:650px){.chat-row-actions{padding-right:2px}.chat-pin-button,.chat-archive-button{width:28px;opacity:.8}}
+
+
+/* Custom chat folders */
+.chat-folder-strip{display:flex;align-items:center;gap:6px;padding:0 13px 10px;overflow-x:auto;scrollbar-width:none}
+.chat-folder-strip::-webkit-scrollbar{display:none}
+.chat-folder-strip>button,.chat-folder-chip-wrap>button:first-child{height:28px;flex:none;padding:0 10px;border:1px solid #ffffff13;border-radius:9px;background:#ffffff06;color:#9ca8c0;font-size:10px;font-weight:650;cursor:pointer;transition:.18s}
+.chat-folder-strip>button.active,.chat-folder-chip-wrap>button:first-child.active{color:#eeeaff;background:color-mix(in srgb,var(--folder-color,#a18cff) 17%,transparent);border-color:color-mix(in srgb,var(--folder-color,#a18cff) 42%,transparent)}
+.chat-folder-chip-wrap{display:flex;align-items:center;gap:1px;flex:none}
+.chat-folder-chip-wrap>button:first-child{border-radius:9px 4px 4px 9px}
+.chat-folder-chip-wrap .chat-folder-delete{width:20px;height:28px;display:grid;place-items:center;padding:0;border:1px solid #ffffff13;border-left:0;border-radius:4px 9px 9px 4px;background:#ffffff06;color:#8490a8;cursor:pointer}
+.chat-folder-strip .chat-folder-add{display:flex;align-items:center;gap:4px;border-style:dashed;color:#b9adff}
+.chat-folder-select{max-width:82px;height:27px;padding:0 3px;border:1px solid #ffffff14;border-radius:7px;background:#151b2a;color:#aab5cc;font-size:9px;opacity:.55;outline:none}
+.chat-row-wrap:hover .chat-folder-select,.chat-folder-select:focus{opacity:1}
+.theme-light .chat-folder-strip>button,.theme-light .chat-folder-chip-wrap>button:first-child,.theme-light .chat-folder-chip-wrap .chat-folder-delete{background:#f4f5fa;border-color:#e4e7f0;color:#59647b}
+.theme-light .chat-folder-select{background:#fff;color:#4e5870;border-color:#dce1ed}
+@media(max-width:650px){.chat-folder-strip{padding-left:10px;padding-right:10px}.chat-folder-select{max-width:70px;opacity:.9}}
