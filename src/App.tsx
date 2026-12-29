@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
@@ -9,6 +9,7 @@ import { useWebRTCCall } from './useWebRTCCall';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string };
+type SavedMessage = { id: string; message_id: number; created_at: string; message: Message };
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
 type GiftInventoryItem = { gift_code: string; quantity: number };
@@ -113,6 +114,9 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [chats, setChats] = useState<Chat[]>([]);
+  const [savedMessages, setSavedMessages] = useState<SavedMessage[]>([]);
+  const [favoriteBusyId, setFavoriteBusyId] = useState<number | null>(null);
+  const [jumpMessageId, setJumpMessageId] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
@@ -120,7 +124,7 @@ export default function App() {
   const [showPeople, setShowPeople] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mobileChat, setMobileChat] = useState(false);
-  const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile'>('chats');
+  const [activeTab, setActiveTab] = useState<'chats' | 'favorites' | 'contacts' | 'settings' | 'profile'>('chats');
   const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'glass');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileName, setProfileName] = useState('');
@@ -182,7 +186,24 @@ export default function App() {
     setBusy(false);
   }, [session?.user?.id]);
 
-  useEffect(() => { if (session) loadChats(); else { setChats([]); setActiveId(null); } }, [session, loadChats]);
+  useEffect(() => { if (session) loadChats(); else { setChats([]); setActiveId(null); setSavedMessages([]); } }, [session, loadChats]);
+
+  useEffect(() => {
+    if (!supabase || !session?.user.id) { setSavedMessages([]); return; }
+    let alive = true;
+    supabase.from('saved_messages')
+      .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at)')
+      .order('created_at', { ascending: false })
+      .limit(200)
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) { setNotice(error.message); return; }
+        setSavedMessages((data ?? []).filter((row: any) => row.messages).map((row: any) => ({
+          id: row.id, message_id: row.message_id, created_at: row.created_at, message: row.messages as Message,
+        })));
+      });
+    return () => { alive = false; };
+  }, [session?.user.id]);
 
   useEffect(() => {
     if (!supabase || !session?.user.id) return;
@@ -338,6 +359,18 @@ export default function App() {
     if (media.kind === 'voice') return '🎙 Голосове повідомлення';
     return '📎 ' + media.name;
   };
+  useEffect(() => {
+    if (activeTab !== 'chats' || jumpMessageId === null) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById('message-' + jumpMessageId);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setJumpMessageId(null);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, activeId, jumpMessageId, chats]);
+
   const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
 
   useEffect(() => {
@@ -363,6 +396,7 @@ export default function App() {
   async function authenticate(event: React.FormEvent) {
     event.preventDefault();
     if (!supabase) return;
+    if (authMode === 'signup' && password.length < 10) { setNotice('Новий пароль має містити щонайменше 10 символів.'); return; }
     setAuthBusy(true); setNotice('');
     const result = authMode === 'signup'
       ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: displayName.trim() || 'ZENX User' }, emailRedirectTo: window.location.origin + window.location.pathname } })
@@ -436,6 +470,59 @@ export default function App() {
     setMessageActionBusy(false);
   }
 
+  const allowedAttachmentMimes = new Set([
+    'image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm',
+    'audio/webm','audio/ogg','audio/mp4','audio/mpeg','application/pdf','text/plain','text/csv',
+    'application/zip','application/msword','application/vnd.ms-excel','application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  ]);
+  const attachmentMime = (file: Blob, name: string) => {
+    const detected = (file.type || '').split(';')[0].trim().toLowerCase();
+    if (allowedAttachmentMimes.has(detected)) return detected;
+    const extension = name.split('.').pop()?.toLowerCase() ?? '';
+    const byExtension: Record<string, string> = {
+      jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',
+      mp4:'video/mp4',webm:'video/webm',ogg:'audio/ogg',mp3:'audio/mpeg',m4a:'audio/mp4',
+      pdf:'application/pdf',txt:'text/plain',csv:'text/csv',zip:'application/zip',
+      doc:'application/msword',xls:'application/vnd.ms-excel',ppt:'application/vnd.ms-powerpoint',
+      docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    };
+    return byExtension[extension] ?? '';
+  };
+
+  async function toggleFavorite(message: Message) {
+    if (!supabase || !session?.user.id || favoriteBusyId !== null) return;
+    setFavoriteBusyId(message.id);
+    const existing = savedMessages.find(saved => saved.message_id === message.id);
+    if (existing) {
+      const { error } = await supabase.from('saved_messages').delete()
+        .eq('id', existing.id).eq('user_id', session.user.id);
+      if (error) setNotice(error.message);
+      else setSavedMessages(current => current.filter(saved => saved.id !== existing.id));
+    } else {
+      const { data, error } = await supabase.from('saved_messages')
+        .insert({ user_id: session.user.id, message_id: message.id })
+        .select('id,message_id,created_at').single();
+      if (error) setNotice(error.code === '23505' ? 'Це повідомлення вже є в обраному.' : error.message);
+      else if (data) setSavedMessages(current => [{ ...data, message }, ...current]);
+    }
+    setFavoriteBusyId(null);
+  }
+
+  function openSavedMessage(saved: SavedMessage) {
+    setChats(existing => existing.map(chat => chat.id === saved.message.conversation_id
+      ? { ...chat, messages: [...chat.messages.filter(message => message.id !== saved.message_id), saved.message].sort((a,b) => a.created_at.localeCompare(b.created_at)) }
+      : chat));
+    setActiveId(saved.message.conversation_id);
+    setActiveTab('chats');
+    setMobileChat(true);
+    setJumpMessageId(saved.message_id);
+  }
+
   async function uploadAndSendMedia(file: Blob, kind: 'image' | 'video' | 'file' | 'voice' | 'circle', name: string, duration = 0) {
     if (!supabase || !current || !session?.user.id) return;
     if (file.size > 50 * 1024 * 1024) { setNotice('Файл завеликий. Максимальний розмір — 50 МБ.'); return; }
@@ -443,7 +530,8 @@ export default function App() {
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100) || 'attachment';
     const uniqueId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const path = `${current.id}/${session.user.id}/${uniqueId}-${safeName}`;
-    const mime = file.type || 'application/octet-stream';
+    const mime = attachmentMime(file, name);
+    if (!mime) { setNotice('Цей формат файлу не дозволено. Дозволені фото, відео, аудіо, PDF та поширені документи.'); setUploadBusy(false); return; }
     const { error: uploadError } = await supabase.storage.from('chat-media').upload(path, file, { contentType: mime, upsert: false });
     if (uploadError) { setNotice(uploadError.message); setUploadBusy(false); return; }
     const media = { kind, path, name, mime, size: file.size, duration };
@@ -545,7 +633,7 @@ export default function App() {
       : <>
         {authMode === 'signup' && <label className="auth-field"><span>Ім’я в ZENX</span><div className="auth-input-wrap"><UserRound size={17}/><input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Як до тебе звертатися?" maxLength={60} autoComplete="name"/></div></label>}
         <label className="auth-field"><span>Електронна пошта</span><div className="auth-input-wrap"><Mail size={17}/><input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required autoComplete="email"/></div></label>
-        <label className="auth-field"><span>Пароль</span><div className="auth-input-wrap"><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Не менше 6 символів" minLength={6} required autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/><button type="button" className="password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Сховати пароль' : 'Показати пароль'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
+        <label className="auth-field"><span>Пароль</span><div className="auth-input-wrap"><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder={authMode === 'signup' ? 'Не менше 10 символів' : 'Пароль акаунта'} minLength={authMode === 'signup' ? 10 : 6} required autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/><button type="button" className="password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Сховати пароль' : 'Показати пароль'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
         {authMode === 'login' && <button type="button" className="forgot-link" onClick={resetPassword}>Забув пароль?</button>}
         {notice && <div className="auth-notice" role="status">{notice}</div>}
         <button className="auth-submit" disabled={authBusy}>{authBusy ? <><LoaderCircle className="spin" size={17}/> Зачекай…</> : <>{authMode === 'login' ? 'Увійти в ZENX' : 'Створити акаунт'} <ArrowRight size={17}/></>}</button>
