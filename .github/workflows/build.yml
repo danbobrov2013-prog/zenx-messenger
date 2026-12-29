@@ -39,6 +39,24 @@ jobs:
         run: npx cap add android
 
 
+      - name: Add camera and microphone permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+          permissions = [
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+          ]
+          for permission in permissions:
+              tag = f'<uses-permission android:name="{permission}" />'
+              if permission not in content:
+                  content = content.replace("<application", f"    {tag}\\n    <application", 1)
+          path.write_text(content)
+          PY
+
       - name: Apply custom ZENX Android launcher icon
         run: |
           sudo apt-get update
