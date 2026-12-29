@@ -121,6 +121,9 @@ export default function App() {
   const [jumpMessageId, setJumpMessageId] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<Message[]>([]);
+  const [searchActive, setSearchActive] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
   const [draft, setDraft] = useState('');
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
@@ -516,6 +519,41 @@ export default function App() {
     return haystack.toLowerCase().includes(query.toLowerCase());
   }), [savedMessages, chats, query, session?.user?.id]);
 
+  async function searchAllMessages() {
+    const term = query.trim();
+    if (!supabase || !session?.user.id || term.length < 2) {
+      setSearchResults([]);
+      setSearchActive(Boolean(term));
+      return;
+    }
+    setSearchBusy(true);
+    setSearchActive(true);
+    const { data, error } = await supabase.from('messages')
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id')
+      .ilike('body', `%${term.replace(/[%_\\]/g, '\\  async function authenticate(event: React.FormEvent) {')}%`)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) {
+      setNotice(error.message);
+      setSearchResults([]);
+    } else {
+      setSearchResults((data ?? []) as Message[]);
+    }
+    setSearchBusy(false);
+  }
+
+  function openSearchResult(message: Message) {
+    setChats(existing => existing.map(chat => chat.id === message.conversation_id
+      ? { ...chat, messages: [...chat.messages.filter(item => item.id !== message.id), message].sort((a,b) => a.created_at.localeCompare(b.created_at)) }
+      : chat));
+    setActiveId(message.conversation_id);
+    setActiveTab('chats');
+    setMobileChat(true);
+    setSearchActive(false);
+    setPinnedOnly(false);
+    setJumpMessageId(message.id);
+  }
+
   async function authenticate(event: React.FormEvent) {
     event.preventDefault();
     if (!supabase) return;
@@ -807,9 +845,13 @@ export default function App() {
     <aside className="rail"><div className="brand"><Atom size={25}/></div><div className="rail-bottom"><button className="rail-btn" onClick={signOut} title="Вийти"><LogOut/></button><div className="profile-mini">{initials(session.user.email ?? 'Z')}</div></div></aside>
     {activeTab === 'chats' && <section className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
       <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={openPeople} aria-label="Контакти"><Plus size={19}/></button></header>
-      <div className="search"><Search size={17}/><input placeholder="Пошук чатів і повідомлень…" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button className="search-clear" onClick={() => setQuery('')} aria-label="Очистити пошук"><X size={14}/></button>}</div>
+      <div className="search"><Search size={17}/><input placeholder="Пошук чатів…" value={query} onChange={e => { setQuery(e.target.value); setSearchActive(false); }} onKeyDown={e => { if (e.key === 'Enter') void searchAllMessages(); }}/>{query && <button className="search-clear" onClick={() => { setQuery(''); setSearchActive(false); setSearchResults([]); }} aria-label="Очистити пошук"><X size={14}/></button>}<button type="button" className="search-submit" onClick={() => void searchAllMessages()} disabled={searchBusy || query.trim().length < 2} aria-label="Искать сообщения" title="Искать сообщения">{searchBusy ? <LoaderCircle size={15} className="spin"/> : <Search size={15}/>}</button></div>
       <div className="chat-filter-tabs" role="group" aria-label="Фільтр чатів"><button className={!pinnedOnly ? 'active' : ''} onClick={() => setPinnedOnly(false)}>Усі <span>{filtered.length}</span></button><button className={pinnedOnly ? 'active' : ''} onClick={() => setPinnedOnly(true)}><Pin size={12}/> Закріплені <span>{pinnedChatIds.filter(id => filtered.some(chat => chat.id === id)).length}</span></button></div>
-      <div className="chat-list">{savedMessages.length >= 0 && (!query || savedMessages.some(saved => chatPreview(saved.message.body).toLowerCase().includes(query.toLowerCase()))) && <div className={`chat-row-wrap saved-chat-row ${activeId === '__saved_messages__' ? 'is-pinned' : ''}`}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === '__saved_messages__' ? 'chosen' : ''}`} onClick={() => { setActiveId('__saved_messages__'); setActiveTab('chats'); setMobileChat(true); }}><div className="avatar saved-avatar"><BookmarkCheck size={18}/></div><div className="chat-meta"><div className="chat-top"><b>Избранное</b><time>{savedMessages.length ? timeLabel(savedMessages[0].created_at) : ''}</time></div><div className="chat-bottom"><span>{savedMessages.length ? chatPreview(savedMessages[0].message.body) : 'Личные сохранённые сообщения'}</span></div></div></motion.button><span className="saved-count">{savedMessages.length}</span></div>}{visibleChats.map(chat => <div className={`chat-row-wrap ${pinnedChatIds.includes(chat.id) ? 'is-pinned' : ''}`} key={chat.id}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
+      {searchActive && <div className="message-search-results">
+        <div className="message-search-heading"><b>Результаты поиска</b><span>{searchBusy ? 'Ищем…' : searchResults.length + ' найдено'}</span></div>
+        {!searchBusy && !searchResults.length && <div className="empty-state">Ничего не найдено. Попробуй другое слово.</div>}
+        {searchResults.map(message => { const chat = chats.find(item => item.id === message.conversation_id); return <button type="button" className="message-search-result" key={message.id} onClick={() => openSearchResult(message)}><span className="message-search-chat">{chat ? chatName(chat) : 'Чат'} · {message.sender_id === session.user.id ? 'Ты' : 'Собеседник'}</span><span className="message-search-body">{chatPreview(message.body)}</span><time>{timeLabel(message.created_at)}</time></button>; })}
+      </div>}<div className="chat-list" style={{ display: searchActive ? 'none' : undefined }}>{savedMessages.length >= 0 && (!query || savedMessages.some(saved => chatPreview(saved.message.body).toLowerCase().includes(query.toLowerCase()))) && <div className={`chat-row-wrap saved-chat-row ${activeId === '__saved_messages__' ? 'is-pinned' : ''}`}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === '__saved_messages__' ? 'chosen' : ''}`} onClick={() => { setActiveId('__saved_messages__'); setActiveTab('chats'); setMobileChat(true); }}><div className="avatar saved-avatar"><BookmarkCheck size={18}/></div><div className="chat-meta"><div className="chat-top"><b>Избранное</b><time>{savedMessages.length ? timeLabel(savedMessages[0].created_at) : ''}</time></div><div className="chat-bottom"><span>{savedMessages.length ? chatPreview(savedMessages[0].message.body) : 'Личные сохранённые сообщения'}</span></div></div></motion.button><span className="saved-count">{savedMessages.length}</span></div>}{visibleChats.map(chat => <div className={`chat-row-wrap ${pinnedChatIds.includes(chat.id) ? 'is-pinned' : ''}`} key={chat.id}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
         <div className="avatar">{initials(chatName(chat))}</div><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b>{pinnedChatIds.includes(chat.id) && <Pin size={12} className="chat-pinned-mark"/>}<time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{chatPreview(chat.messages.at(-1)?.body)}</span></div></div>
       </motion.button><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button></div>)}
       {!visibleChats.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : pinnedOnly ? 'Закріплених чатів поки немає.' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
