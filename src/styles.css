@@ -101,3 +101,6 @@
 .compact-mode .chat-row{padding-top:8px;padding-bottom:8px;min-height:58px}.compact-mode .messages{gap:7px}.compact-mode .bubble{padding:9px 12px}
 
 .gift-3d-canvas{display:block;width:112px;height:92px;max-width:100%;pointer-events:none;filter:drop-shadow(0 8px 10px #0005)}
+
+.message-tools{display:flex;justify-content:flex-end;gap:5px;margin-top:5px;opacity:.68}.message-tools button,.message-edit-actions button{display:grid;place-items:center;width:25px;height:23px;border:1px solid currentColor;border-radius:7px;background:transparent;color:inherit;opacity:.75}.message-tools button:hover,.message-edit-actions button:hover{opacity:1;background:#ffffff18}
+.message-edit-form{display:grid;gap:7px;min-width:190px}.message-edit-form input{width:100%;min-width:0;padding:8px;border:1px solid var(--accent-border,#8e7bff);border-radius:8px;background:#0002;color:inherit;font:inherit;font-size:13px}.message-edit-actions{display:flex;justify-content:flex-end;gap:6px}
