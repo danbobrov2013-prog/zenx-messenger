@@ -129,6 +129,7 @@ export default function App() {
   const [peerOnline, setPeerOnline] = useState(false);
   const [peerTyping, setPeerTyping] = useState(false);
   const typingTimeoutRef = useRef<number | null>(null);
+  const typingChannelRef = useRef<any>(null);
   const [people, setPeople] = useState<Profile[]>([]);
   const [showPeople, setShowPeople] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -449,7 +450,9 @@ export default function App() {
     const peerId = current?.kind === 'direct' ? otherMembers(current)[0]?.id : null;
     if (!client || !userId || !conversationId) { setPeerOnline(false); setPeerTyping(false); return; }
     let alive = true;
-    const channel = client.channel(`zenx-live-${conversationId}`, { config: { presence: { key: userId } } })
+    const channel = client.channel(`zenx-live-${conversationId}`, { config: { presence: { key: userId } } });
+    typingChannelRef.current = channel;
+    channel
       .on('presence', { event: 'sync' }, () => {
         if (!alive) return;
         const state = channel.presenceState() as Record<string, Array<{ user_id?: string }>>;
@@ -466,6 +469,7 @@ export default function App() {
       });
     return () => {
       alive = false;
+      if (typingChannelRef.current === channel) typingChannelRef.current = null;
       if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current);
       void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: false } });
       void client.removeChannel(channel);
@@ -748,7 +752,8 @@ export default function App() {
     const client = supabase;
     const userId = session?.user.id;
     if (!client || !userId || !current || current.kind === 'saved') return;
-    const channel = client.channel(`zenx-live-${current.id}`);
+    const channel = typingChannelRef.current;
+    if (!channel) return;
     void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: Boolean(value.trim()) } });
     if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current);
     if (value.trim()) typingTimeoutRef.current = window.setTimeout(() => {
