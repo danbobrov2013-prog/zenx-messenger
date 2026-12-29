@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera } from 'lucide-react';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX } from './MediaMessage';
@@ -553,7 +553,7 @@ export default function App() {
           {call.videoEnabled ? <div className="call-videos"><video ref={remoteCallVideoRef} autoPlay playsInline/><video ref={localCallVideoRef} autoPlay muted playsInline/></div> : <div className="call-avatar"><Phone size={30}/></div>}
           {!call.videoEnabled && <audio ref={remoteCallAudioRef} autoPlay/>}
           <div className="call-status-copy"><b>{call.status === 'incoming' ? 'Вхідний дзвінок' : call.status === 'calling' ? 'Виклик…' : call.status === 'connected' ? 'З’єднано' : call.status === 'connecting' ? 'Підключення…' : 'Дзвінок завершено'}</b><span>{chatName(current)} · {call.videoEnabled ? 'Відеодзвінок' : 'Аудіодзвінок'}</span></div>
-          <div className="call-controls">{call.status === 'incoming' ? <><button className="call-accept" onClick={() => void call.acceptCall()}><Phone size={17}/> Прийняти</button><button className="call-reject" onClick={() => void call.endCall(true)}><PhoneOff size={17}/> Відхилити</button></> : <button className="call-reject" onClick={() => void call.endCall()}><PhoneOff size={17}/> {call.status === 'ended' ? 'Закрити' : 'Завершити'}</button>}</div>
+          <div className="call-controls">{call.status === 'incoming' ? <><button className="call-accept" onClick={() => void call.acceptCall()}><Phone size={17}/> Прийняти</button><button className="call-reject" onClick={() => void call.endCall(true)}><PhoneOff size={17}/> Відхилити</button></> : <>{call.status !== 'ended' && <><button className="call-toggle" onClick={call.toggleMute}>{call.muted ? <MicOff size={16}/> : <Mic size={16}/>} {call.muted ? 'Увімкнути звук' : 'Вимкнути звук'}</button>{call.videoEnabled && <button className="call-toggle" onClick={call.toggleCamera}>{call.cameraOff ? <VideoOff size={16}/> : <Camera size={16}/>} {call.cameraOff ? 'Увімкнути камеру' : 'Вимкнути камеру'}</button>}</>}<button className="call-reject" onClick={() => void call.endCall()}><PhoneOff size={17}/> {call.status === 'ended' ? 'Закрити' : 'Завершити'}</button></>}</div>
         </section></div>}
       </> : <div className="welcome"><div className="auth-brand"><Atom size={36}/></div><h2>ZENX MESSENGER</h2><p>Обери чат або знайди контакт, щоб почати спілкування.</p><button className="auth-submit" onClick={openPeople}>Знайти людей</button></div>}
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice('')}>×</button></div>}
