@@ -10,7 +10,7 @@
     "android:sync": "cap sync android"
   },
   "dependencies": {
-    "@capacitor/android": "^7.4.3",
+    "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^7.4.3",
     "@vitejs/plugin-react": "latest",
     "vite": "latest",
