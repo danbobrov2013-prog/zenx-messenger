@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Atom, Search, Plus, Send, Paperclip, Smile, Phone, Video, MoreVertical, MessageCircle, Users, Radio, Settings, Bell, CheckCheck, ArrowLeft, Sparkles } from 'lucide-react';
 
@@ -10,14 +10,14 @@ const initial:Chat[]=[
  {id:4,name:'Розробники',handle:'@dev_chat',text:'Збираємо ідеї для релізу',time:'Вчора',unread:0,color:'#e6a34d',online:false,messages:[{from:'them',text:'Збираємо ідеї для релізу',time:'Вчора'}]}
 ];
 export default function App(){
- const [chats,setChats]=useState(initial); const [active,setActive]=useState(1); const [query,setQuery]=useState(''); const [draft,setDraft]=useState(''); const [tab,setTab]=useState('Усі'); const [mobileChat,setMobileChat]=useState(false);
+ const [chats,setChats]=useState<Chat[]>(()=>{try{const saved=localStorage.getItem('zenx-chats-v1');return saved?JSON.parse(saved) as Chat[]:initial}catch{return initial}}); const [active,setActive]=useState(1); const [query,setQuery]=useState(''); const [draft,setDraft]=useState(''); const [tab,setTab]=useState('Усі'); const [mobileChat,setMobileChat]=useState(false);\n useEffect(()=>{localStorage.setItem('zenx-chats-v1',JSON.stringify(chats))},[chats]);\n function newChat(){const name=window.prompt('Ім’я нового контакту або групи:');if(!name?.trim())return;const id=Math.max(0,...chats.map(c=>c.id))+1;const chat:Chat={id,name:name.trim(),handle:'@new_contact',text:'Чат створено',time:'Зараз',unread:0,color:'#7667f7',online:false,messages:[{from:'them',text:'Це початок вашої розмови.',time:'Зараз'}]};setChats(old=>[chat,...old]);setActive(id);setMobileChat(true)}
  const current=chats.find(c=>c.id===active)!;
  const visible=useMemo(()=>chats.filter(c=>(c.name+c.handle+c.text).toLowerCase().includes(query.toLowerCase())),[chats,query]);
  function send(){if(!draft.trim())return;const msg={from:'me' as const,text:draft.trim(),time:new Date().toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})};setChats(old=>old.map(c=>c.id===active?{...c,text:msg.text,time:msg.time,messages:[...c.messages,msg]}:c));setDraft('')}
  return <div className="shell">
   <aside className="rail"><div className="brand"><Atom size={25}/></div><button className="rail-btn selected"><MessageCircle/></button><button className="rail-btn"><Users/></button><button className="rail-btn"><Radio/></button><div className="rail-bottom"><button className="rail-btn"><Settings/></button><div className="profile-mini">Z</div></div></aside>
   <section className={`sidebar ${mobileChat?'hide-mobile':''}`}>
-   <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn"><Plus size={19}/></button></header>
+   <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={newChat} aria-label="Створити чат"><Plus size={19}/></button></header>
    <div className="search"><Search size={17}/><input placeholder="Пошук чатів..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌘ K</kbd></div>
    <div className="tabs">{['Усі','Непрочитані','Групи'].map(t=><button className={tab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</div>
    <div className="chat-list">{visible.filter(c=>tab!=='Непрочитані'||c.unread>0).filter(c=>tab!=='Групи'||c.name==='ZENX Team'||c.name==='Розробники').map(c=><motion.button layout whileTap={{scale:.985}} key={c.id} className={`chat-row ${active===c.id?'chosen':''}`} onClick={()=>{setActive(c.id);setMobileChat(true)}}><div className="avatar" style={{'--avatar':c.color} as React.CSSProperties}>{c.name==='ZENX Team'?<Atom size={21}/>:c.name.slice(0,1)}{c.online&&<i/>}</div><div className="chat-meta"><div className="chat-top"><b>{c.name}</b><time>{c.time}</time></div><div className="chat-bottom"><span>{c.text}</span>{c.unread>0&&<em>{c.unread}</em>}</div></div></motion.button>)}</div>
