@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle } from 'lucide-react';
-import type { Session, User } from '@supabase/supabase-js';
+import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null };
@@ -10,7 +10,6 @@ type Chat = { id: string; kind: string; title: string | null; created_at: string
 
 const initials = (name: string) => name.trim().slice(0, 1).toUpperCase() || 'Z';
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : '';
-const errorText = (error: unknown) => error instanceof Error ? error.message : 'Сталася невідома помилка';
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -19,6 +18,8 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [confirmationPending, setConfirmationPending] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [chats, setChats] = useState<Chat[]>([]);
@@ -93,10 +94,29 @@ export default function App() {
     if (!supabase) return;
     setAuthBusy(true); setNotice('');
     const result = authMode === 'signup'
-      ? await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName.trim() || 'ZENX User' } } })
-      : await supabase.auth.signInWithPassword({ email, password });
+      ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: displayName.trim() || 'ZENX User' } } })
+      : await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (result.error) setNotice(result.error.message);
-    else if (authMode === 'signup' && !result.data.session) setNotice('Перевір пошту та підтвердь реєстрацію, потім увійди.');
+    else if (authMode === 'signup' && !result.data.session) {
+      setConfirmationPending(true);
+      setNotice('Ми надіслали лист із посиланням для підтвердження. Перевір пошту та папку «Спам».');
+    }
+    setAuthBusy(false);
+  }
+
+  async function resendConfirmation() {
+    if (!supabase || !email.trim()) return;
+    setAuthBusy(true); setNotice('');
+    const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() });
+    setNotice(error ? error.message : 'Лист для підтвердження надіслано повторно.');
+    setAuthBusy(false);
+  }
+
+  async function resetPassword() {
+    if (!supabase || !email.trim()) { setNotice('Спочатку введи email.'); return; }
+    setAuthBusy(true); setNotice('');
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    setNotice(error ? error.message : 'Посилання для відновлення пароля надіслано на пошту.');
     setAuthBusy(false);
   }
 
@@ -131,17 +151,29 @@ export default function App() {
       ? { ...chat, messages: [...chat.messages, data as Message] } : chat));
   }
 
-  if (!isSupabaseConfigured) return <div className="auth-screen"><div className="auth-card"><div className="auth-brand"><Atom size={30}/></div><h1>ZENX MESSENGER</h1><p>Хмарне підключення ще не налаштоване.</p><p>Додай VITE_SUPABASE_URL та VITE_SUPABASE_PUBLISHABLE_KEY у змінні середовища збірки.</p></div></div>;
+  if (!isSupabaseConfigured) return <div className="auth-screen"><div className="auth-card"><div className="auth-brand"><Atom size={30}/></div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>ZENX MESSENGER</h1><p>Хмарне підключення ще не налаштоване. Перевір змінні середовища збірки.</p></div></div>;
   if (!authReady) return <div className="auth-screen"><LoaderCircle className="spin"/></div>;
-  if (!session) return <div className="auth-screen"><motion.form initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="auth-card" onSubmit={authenticate}>
-    <div className="auth-brand"><Atom size={30}/></div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>{authMode === 'login' ? 'З поверненням' : 'Створи акаунт'}</h1><p>Твій простір для спілкування.</p>
-    {authMode === 'signup' && <label>Ім’я<input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Як тебе звати?" maxLength={60}/></label>}
-    <label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" required autoComplete="email"/></label>
-    <label>Пароль<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Мінімум 6 символів" minLength={6} required autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/></label>
-    {notice && <div className="auth-notice">{notice}</div>}
-    <button className="auth-submit" disabled={authBusy}>{authBusy ? 'Зачекай…' : authMode === 'login' ? 'Увійти' : 'Зареєструватися'}</button>
-    <button type="button" className="auth-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setNotice(''); }}>{authMode === 'login' ? 'Немає акаунта? Створити' : 'Вже маєш акаунт? Увійти'}</button>
-  </motion.form></div>;
+  if (!session) return <div className="auth-screen">
+    <div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/>
+    <motion.form initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} className="auth-card" onSubmit={authenticate}>
+      <div className="auth-brand"><Atom size={31}/></div>
+      <div className="eyebrow">ZENX TECHNOLOGIES · PRIVATE NETWORK</div>
+      <h1>{confirmationPending ? 'Перевір пошту' : authMode === 'login' ? 'Раді бачити знову' : 'Створи свій акаунт'}</h1>
+      <p className="auth-subtitle">{confirmationPending ? 'Залишився один крок — підтвердити адресу електронної пошти.' : authMode === 'login' ? 'Увійди, щоб продовжити спілкування.' : 'Приєднуйся до ZENX та спілкуйся без зайвого.'}</p>
+      {confirmationPending ? <div className="confirmation-panel"><div className="confirmation-icon"><Mail size={22}/></div><b>Лист уже в дорозі</b><span>{email}</span><p>Відкрий лист від Supabase та натисни посилання підтвердження. Якщо листа немає, перевір «Спам».</p><button type="button" className="auth-submit" disabled={authBusy} onClick={resendConfirmation}>{authBusy ? 'Надсилаємо…' : 'Надіслати лист повторно'}</button><button type="button" className="auth-switch" onClick={() => { setConfirmationPending(false); setAuthMode('login'); setNotice(''); }}>Повернутися до входу</button></div>
+      : <>
+        {authMode === 'signup' && <label className="auth-field"><span>Ім’я в ZENX</span><div className="auth-input-wrap"><UserRound size={17}/><input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Як до тебе звертатися?" maxLength={60} autoComplete="name"/></div></label>}
+        <label className="auth-field"><span>Електронна пошта</span><div className="auth-input-wrap"><Mail size={17}/><input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required autoComplete="email"/></div></label>
+        <label className="auth-field"><span>Пароль</span><div className="auth-input-wrap"><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Не менше 6 символів" minLength={6} required autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/><button type="button" className="password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Сховати пароль' : 'Показати пароль'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
+        {authMode === 'login' && <button type="button" className="forgot-link" onClick={resetPassword}>Забув пароль?</button>}
+        {notice && <div className="auth-notice" role="status">{notice}</div>}
+        <button className="auth-submit" disabled={authBusy}>{authBusy ? <><LoaderCircle className="spin" size={17}/> Зачекай…</> : <>{authMode === 'login' ? 'Увійти в ZENX' : 'Створити акаунт'} <ArrowRight size={17}/></>}</button>
+        <div className="auth-divider"><span>АБО</span></div>
+        <button type="button" className="auth-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setNotice(''); setConfirmationPending(false); }}>{authMode === 'login' ? 'Новий у ZENX? Створити акаунт' : 'Вже маєш акаунт? Увійти'}</button>
+      </>}
+      <div className="auth-foot"><ShieldCheck size={14}/> Захищене з’єднання · ZENX MESSENGER</div>
+    </motion.form>
+  </div>;
 
   return <div className="shell">
     <aside className="rail"><div className="brand"><Atom size={25}/></div><button className="rail-btn selected" title="Повідомлення"><MessageCircle/></button><button className="rail-btn" onClick={openPeople} title="Контакти"><Users/></button><div className="rail-bottom"><button className="rail-btn" onClick={signOut} title="Вийти"><LogOut/></button><div className="profile-mini">{initials(session.user.email ?? 'Z')}</div></div></aside>
