@@ -23,6 +23,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Inspect tar dependency path
+        run: npm ls tar || true
       - name: Apply compatible dependency security fixes
         run: npm audit fix
       - name: Audit dependencies
