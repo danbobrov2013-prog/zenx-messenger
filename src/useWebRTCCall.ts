@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 type SignalRow = {
   id: string;
   sender_id: string;
+  conversation_id: string;
   event_type: 'offer' | 'answer' | 'ice' | 'hangup' | 'reject';
   payload: Record<string, any>;
   created_at: string;
@@ -138,49 +139,56 @@ export function useWebRTCCall(
   useEffect(() => {
     if (!client || !userId || !conversationId || !recipientId) return;
     let active = true;
-    let polling = false;
-    const poll = async () => {
-      if (polling) return;
-      polling = true;
-      try {
-        await client.from('call_signals').delete()
-          .eq('recipient_id', userId)
-          .lt('created_at', new Date(Date.now() - 120000).toISOString());
-      const { data, error } = await client.from('call_signals')
-        .select('id,sender_id,event_type,payload,created_at')
-        .eq('conversation_id', conversationId)
-        .eq('recipient_id', userId)
-        .gt('created_at', cursorRef.current)
-        .order('created_at', { ascending: true })
-        .limit(30);
-      if (!active || error || !data?.length) return;
-      for (const raw of data as SignalRow[]) {
-        if (raw.created_at > cursorRef.current) cursorRef.current = raw.created_at;
-        if (raw.event_type === 'offer' && statusRef.current === 'idle') {
-          pendingOfferRef.current = raw;
-          setCallerId(raw.sender_id);
-          setVideoEnabled(Boolean(raw.payload.video));
-          setStatus('incoming');
-        } else if (raw.event_type === 'answer' && peerRef.current && !peerRef.current.remoteDescription) {
-          await peerRef.current.setRemoteDescription(new RTCSessionDescription(raw.payload.sdp));
-          for (const candidate of pendingIceRef.current) await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
-          pendingIceRef.current = [];
-          setStatus('connecting');
-        } else if (raw.event_type === 'ice' && raw.payload.candidate) {
-          if (peerRef.current?.remoteDescription) await peerRef.current.addIceCandidate(new RTCIceCandidate(raw.payload.candidate));
-          else pendingIceRef.current.push(raw.payload.candidate);
-        } else if (raw.event_type === 'hangup' || raw.event_type === 'reject') {
-          stopMedia(); setCallerId(null); setStatus('ended');
-        }
-        await client.from('call_signals').delete().eq('id', raw.id);
+    const seen = new Set<string>();
+    let signalQueue = Promise.resolve();
+
+    const processSignal = async (raw: SignalRow) => {
+      if (!active || raw.conversation_id !== conversationId || seen.has(raw.id)) return;
+      seen.add(raw.id);
+      if (raw.event_type === 'offer' && statusRef.current === 'idle') {
+        pendingOfferRef.current = raw;
+        setCallerId(raw.sender_id);
+        setVideoEnabled(Boolean(raw.payload.video));
+        setStatus('incoming');
+      } else if (raw.event_type === 'answer' && peerRef.current && !peerRef.current.remoteDescription) {
+        await peerRef.current.setRemoteDescription(new RTCSessionDescription(raw.payload.sdp));
+        for (const candidate of pendingIceRef.current) await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+        pendingIceRef.current = [];
+        setStatus('connecting');
+      } else if (raw.event_type === 'ice' && raw.payload.candidate) {
+        if (peerRef.current?.remoteDescription) await peerRef.current.addIceCandidate(new RTCIceCandidate(raw.payload.candidate));
+        else pendingIceRef.current.push(raw.payload.candidate);
+      } else if (raw.event_type === 'hangup' || raw.event_type === 'reject') {
+        stopMedia();
+        setCallerId(null);
+        setStatus('ended');
       }
-      } finally {
-        polling = false;
-      }
+      await client.from('call_signals').delete().eq('id', raw.id);
     };
-    void poll();
-    const timer = window.setInterval(() => { void poll(); }, 900);
-    return () => { active = false; window.clearInterval(timer); stopMedia(); setStatus('idle'); };
+
+    void client.from('call_signals').delete()
+      .eq('recipient_id', userId)
+      .eq('conversation_id', conversationId)
+      .lt('created_at', new Date(Date.now() - 120000).toISOString());
+
+    const channel = client.channel(`zenx-call-${conversationId}-${userId}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'call_signals',
+        filter: `recipient_id=eq.${userId}`,
+      }, payload => {
+        const row = payload.new as SignalRow;
+        signalQueue = signalQueue.then(() => processSignal(row)).catch(error => console.error('ZENX call signal:', error));
+      })
+      .subscribe();
+
+    return () => {
+      active = false;
+      void client.removeChannel(channel);
+      stopMedia();
+      setStatus('idle');
+    };
   }, [client, userId, conversationId, recipientId, stopMedia]);
 
   const toggleMute = useCallback(() => {
