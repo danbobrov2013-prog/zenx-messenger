@@ -38,6 +38,33 @@ jobs:
       - name: Generate native Android project
         run: npx cap add android
 
+
+      - name: Apply custom ZENX Android launcher icon
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          RES="android/app/src/main/res"
+          mkdir -p "$RES/drawable-nodpi" "$RES/mipmap-anydpi-v26" "$RES/values"
+          rsvg-convert -w 512 -h 512 public/zenx-icon.svg > "$RES/drawable-nodpi/zenx_icon_foreground.png"
+          for spec in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+            set -- $spec
+            mkdir -p "$RES/mipmap-$1"
+            rsvg-convert -w "$2" -h "$2" public/zenx-icon.svg > "$RES/mipmap-$1/ic_launcher.png"
+            cp "$RES/mipmap-$1/ic_launcher.png" "$RES/mipmap-$1/ic_launcher_round.png"
+          done
+          cat > "$RES/values/zenx_icon.xml" <<'EOF'
+          <resources>
+            <color name="zenx_icon_background">#10152F</color>
+          </resources>
+          EOF
+          cat > "$RES/mipmap-anydpi-v26/ic_launcher.xml" <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/zenx_icon_background"/>
+            <foreground android:drawable="@drawable/zenx_icon_foreground"/>
+          </adaptive-icon>
+          EOF
+          cp "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+
       - name: Build installable debug APK
         run: |
           cd android
