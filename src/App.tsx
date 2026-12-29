@@ -13,6 +13,7 @@ type MessageReaction = { id: number; message_id: number; conversation_id: string
 const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','🎉'];
 type SavedMessage = { id: string; message_id: number; created_at: string; message: Message };
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
+type ChatFolder = { id: string; name: string; color: string };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
 type GiftRarityKey = 'common' | 'rare' | 'epic' | 'legendary';
 const getGiftRarity = (item: GiftItem): {key: GiftRarityKey; label: string; rank: number} => item.price <= 10 ? {key:'common',label:'ОБЫЧНЫЙ',rank:1} : item.price <= 20 ? {key:'rare',label:'РЕДКИЙ',rank:2} : item.price <= 35 ? {key:'epic',label:'ЭПИЧЕСКИЙ',rank:3} : {key:'legendary',label:'ЛЕГЕНДАРНЫЙ',rank:4};
@@ -198,6 +199,10 @@ export default function App() {
   const [archivedChatIds, setArchivedChatIds] = useState<string[]>([]);
   const [archiveOwner, setArchiveOwner] = useState<string | null>(null);
   const [showArchivedChats, setShowArchivedChats] = useState(false);
+  const [chatFolders, setChatFolders] = useState<ChatFolder[]>([]);
+  const [chatFolderMap, setChatFolderMap] = useState<Record<string, string>>({});
+  const [activeFolderId, setActiveFolderId] = useState('all');
+  const [folderOwner, setFolderOwner] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile' | 'gifts'>('chats');
   const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'glass');
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -262,6 +267,26 @@ export default function App() {
     if (!session?.user.id || archiveOwner !== session.user.id) return;
     try { localStorage.setItem(`zenx-archived-chats:${session.user.id}`, JSON.stringify(archivedChatIds)); } catch { /* Local archive remains available for this session. */ }
   }, [archivedChatIds, archiveOwner, session?.user.id]);
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId) { setChatFolders([]); setChatFolderMap({}); setFolderOwner(null); return; }
+    let folders: unknown = [];
+    let assignments: unknown = {};
+    try { folders = JSON.parse(localStorage.getItem(`zenx-chat-folders:${userId}`) || '[]'); } catch { folders = []; }
+    try { assignments = JSON.parse(localStorage.getItem(`zenx-chat-folder-map:${userId}`) || '{}'); } catch { assignments = {}; }
+    setChatFolders(Array.isArray(folders) ? folders.filter((item): item is ChatFolder => Boolean(item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.color === 'string')) : []);
+    setChatFolderMap(assignments && typeof assignments === 'object' && !Array.isArray(assignments) ? assignments as Record<string, string> : {});
+    setFolderOwner(userId);
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    if (!session?.user.id || folderOwner !== session.user.id) return;
+    try {
+      localStorage.setItem(`zenx-chat-folders:${session.user.id}`, JSON.stringify(chatFolders));
+      localStorage.setItem(`zenx-chat-folder-map:${session.user.id}`, JSON.stringify(chatFolderMap));
+    } catch { /* Folder settings remain active for this session. */ }
+  }, [chatFolders, chatFolderMap, folderOwner, session?.user.id]);
 
   useEffect(() => {
     if (!session?.user.id || pinnedOwner !== session.user.id) return;
@@ -588,14 +613,44 @@ export default function App() {
 
   const visibleChats = useMemo(() => filtered
     .filter(chat => showArchivedChats ? archivedChatIds.includes(chat.id) : !archivedChatIds.includes(chat.id))
+    .filter(chat => showArchivedChats || activeFolderId === 'all' || (chatFolderMap[chat.id] || 'none') === activeFolderId)
     .filter(chat => !pinnedOnly || pinnedChatIds.includes(chat.id))
     .sort((a, b) => Number(pinnedChatIds.includes(b.id)) - Number(pinnedChatIds.includes(a.id))),
-    [filtered, pinnedOnly, pinnedChatIds, archivedChatIds, showArchivedChats]);
+    [filtered, pinnedOnly, pinnedChatIds, archivedChatIds, showArchivedChats, activeFolderId, chatFolderMap]);
 
   function togglePinnedChat(chatId: string) {
     setPinnedChatIds(existing => existing.includes(chatId)
       ? existing.filter(id => id !== chatId)
       : [...existing, chatId]);
+  }
+
+  function createChatFolder() {
+    const name = window.prompt('Название новой папки');
+    const clean = name?.trim().slice(0, 24);
+    if (!clean) return;
+    if (chatFolders.some(folder => folder.name.toLowerCase() === clean.toLowerCase())) {
+      setNotice('Папка с таким названием уже существует.');
+      return;
+    }
+    const palette = ['#8d7aff','#4da9d8','#38b995','#d99a48','#d56c9b','#7189d8'];
+    setChatFolders(existing => [...existing, { id: crypto.randomUUID(), name: clean, color: palette[existing.length % palette.length] }]);
+  }
+
+  function assignChatFolder(chatId: string, folderId: string) {
+    setChatFolderMap(existing => {
+      const next = { ...existing };
+      if (folderId === 'none') delete next[chatId];
+      else next[chatId] = folderId;
+      return next;
+    });
+  }
+
+  function deleteChatFolder(folderId: string) {
+    const folder = chatFolders.find(item => item.id === folderId);
+    if (!folder || !window.confirm(`Удалить папку «${folder.name}»? Чаты останутся в общем списке.`)) return;
+    setChatFolders(existing => existing.filter(item => item.id !== folderId));
+    setChatFolderMap(existing => Object.fromEntries(Object.entries(existing).filter(([, id]) => id !== folderId)));
+    if (activeFolderId === folderId) setActiveFolderId('all');
   }
 
   function toggleArchivedChat(chatId: string) {
@@ -938,14 +993,15 @@ export default function App() {
     {activeTab === 'chats' && <section className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
       <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={openPeople} aria-label="Контакти"><Plus size={19}/></button></header>
       <div className="search"><Search size={17}/><input placeholder="Пошук чатів…" value={query} onChange={e => { setQuery(e.target.value); setSearchActive(false); }} onKeyDown={e => { if (e.key === 'Enter') void searchAllMessages(); }}/>{query && <button className="search-clear" onClick={() => { setQuery(''); setSearchActive(false); setSearchResults([]); }} aria-label="Очистити пошук"><X size={14}/></button>}<button type="button" className="search-submit" onClick={() => void searchAllMessages()} disabled={searchBusy || query.trim().length < 2} aria-label="Искать сообщения" title="Искать сообщения">{searchBusy ? <LoaderCircle size={15} className="spin"/> : <Search size={15}/>}</button></div>
-      <div className="chat-filter-tabs" role="group" aria-label="Фільтр чатів"><button className={!showArchivedChats && !pinnedOnly ? 'active' : ''} onClick={() => {setShowArchivedChats(false);setPinnedOnly(false);}}>Усі <span>{filtered.filter(chat => !archivedChatIds.includes(chat.id)).length}</span></button><button className={!showArchivedChats && pinnedOnly ? 'active' : ''} onClick={() => {setShowArchivedChats(false);setPinnedOnly(true);}}><Pin size={12}/> Закріплені <span>{pinnedChatIds.filter(id => filtered.some(chat => chat.id === id) && !archivedChatIds.includes(id)).length}</span></button><button className={showArchivedChats ? 'active' : ''} onClick={() => {setShowArchivedChats(true);setPinnedOnly(false);}}><Archive size={12}/> Архів <span>{archivedChatIds.filter(id => filtered.some(chat => chat.id === id)).length}</span></button></div>
+      <div className="chat-filter-tabs" role="group" aria-label="Фильтр чатов"><button className={!showArchivedChats && !pinnedOnly && activeFolderId === 'all' ? 'active' : ''} onClick={() => {setShowArchivedChats(false);setPinnedOnly(false);setActiveFolderId('all');}}>Все <span>{filtered.filter(chat => !archivedChatIds.includes(chat.id)).length}</span></button><button className={!showArchivedChats && pinnedOnly ? 'active' : ''} onClick={() => {setShowArchivedChats(false);setPinnedOnly(true);setActiveFolderId('all');}}><Pin size={12}/> Закреплённые <span>{pinnedChatIds.filter(id => filtered.some(chat => chat.id === id) && !archivedChatIds.includes(id)).length}</span></button><button className={showArchivedChats ? 'active' : ''} onClick={() => {setShowArchivedChats(true);setPinnedOnly(false);}}><Archive size={12}/> Архив <span>{archivedChatIds.filter(id => filtered.some(chat => chat.id === id)).length}</span></button></div>
+      {!showArchivedChats && <div className="chat-folder-strip"><button className={activeFolderId === 'none' ? 'active' : ''} onClick={() => {setActiveFolderId('none');setPinnedOnly(false);}}>Без папки</button>{chatFolders.map(folder => <span className="chat-folder-chip-wrap" key={folder.id}><button className={activeFolderId === folder.id ? 'active' : ''} style={{'--folder-color':folder.color} as React.CSSProperties} onClick={() => {setActiveFolderId(folder.id);setPinnedOnly(false);}}>{folder.name}</button><button className="chat-folder-delete" title={`Удалить папку ${folder.name}`} aria-label={`Удалить папку ${folder.name}`} onClick={() => deleteChatFolder(folder.id)}><X size={11}/></button></span>)}<button className="chat-folder-add" onClick={createChatFolder}><Plus size={12}/> Папка</button></div>
       {searchActive && <div className="message-search-results">
         <div className="message-search-heading"><b>Результаты поиска</b><span>{searchBusy ? 'Ищем…' : searchResults.length + ' найдено'}</span></div>
         {!searchBusy && !searchResults.length && <div className="empty-state">Ничего не найдено. Попробуй другое слово.</div>}
         {searchResults.map(message => { const chat = chats.find(item => item.id === message.conversation_id); return <button type="button" className="message-search-result" key={message.id} onClick={() => openSearchResult(message)}><span className="message-search-chat">{chat ? chatName(chat) : 'Чат'} · {message.sender_id === session.user.id ? 'Ты' : 'Собеседник'}</span><span className="message-search-body">{chatPreview(message.body)}</span><time>{timeLabel(message.created_at)}</time></button>; })}
       </div>}<div className="chat-list" style={{ display: searchActive ? 'none' : undefined }}>{savedMessages.length >= 0 && (!query || savedMessages.some(saved => chatPreview(saved.message.body).toLowerCase().includes(query.toLowerCase()))) && <div className={`chat-row-wrap saved-chat-row ${activeId === '__saved_messages__' ? 'is-pinned' : ''}`}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === '__saved_messages__' ? 'chosen' : ''}`} onClick={() => { setActiveId('__saved_messages__'); setActiveTab('chats'); setMobileChat(true); }}><div className="avatar saved-avatar"><BookmarkCheck size={18}/></div><div className="chat-meta"><div className="chat-top"><b>Избранное</b><time>{savedMessages.length ? timeLabel(savedMessages[0].created_at) : ''}</time></div><div className="chat-bottom"><span>{savedMessages.length ? chatPreview(savedMessages[0].message.body) : 'Личные сохранённые сообщения'}</span></div></div></motion.button><span className="saved-count">{savedMessages.length}</span></div>}{visibleChats.map(chat => <div className={`chat-row-wrap ${pinnedChatIds.includes(chat.id) ? 'is-pinned' : ''}`} key={chat.id}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
         <div className="avatar">{initials(chatName(chat))}</div><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b>{pinnedChatIds.includes(chat.id) && <Pin size={12} className="chat-pinned-mark"/>}<time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{chatPreview(chat.messages.at(-1)?.body)}</span></div></div>
-      </motion.button><div className="chat-row-actions"><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button><button className="chat-archive-button" type="button" aria-label={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} title={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} onClick={() => toggleArchivedChat(chat.id)}>{archivedChatIds.includes(chat.id) ? <ArchiveRestore size={15}/> : <Archive size={15}/>}</button></div></div>)}
+      </motion.button><div className="chat-row-actions"><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button><button className="chat-archive-button" type="button" aria-label={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} title={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} onClick={() => toggleArchivedChat(chat.id)}>{archivedChatIds.includes(chat.id) ? <ArchiveRestore size={15}/> : <Archive size={15}/>}</button>{!showArchivedChats && <select className="chat-folder-select" aria-label={`Папка чата ${chatName(chat)}`} title="Переместить в папку" value={chatFolderMap[chat.id] || 'none'} onChange={event => assignChatFolder(chat.id,event.target.value)}><option value="none">Без папки</option>{chatFolders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select>}</div></div>)}
       {!visibleChats.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : showArchivedChats ? 'Архів порожній. Архівовані чати з’являться тут.' : pinnedOnly ? 'Закріплених чатів поки немає.' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
       <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.4.0</b></span></div>
     </section>}
