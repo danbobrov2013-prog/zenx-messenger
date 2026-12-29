@@ -674,3 +674,30 @@ button:disabled{cursor:not-allowed}
  .gift-hub-hero,.gift-coin-orb,.gift-hub-tabs,.gift-hub-art:before,.gift-hub-art .gift-3d-canvas,.gift-art-glow,.gift-detail-modal:before,.gift-detail-stage:before,.gift-detail-stage:after,.gift-detail-stage .gift-3d-canvas,.gift-message-card,.gift-message-art .gift-3d-canvas,.bottom-nav button.active svg{animation:none!important}
  .gift-hub-card,.gift-detail-price,.gift-detail-modal .auth-submit{transition:none!important}
 }
+
+
+/* Collectible rarity filters and collection completion */
+.gift-rarity-filters{display:flex;gap:7px;max-width:920px;margin:-5px 0 15px;overflow-x:auto;padding:2px 1px 7px;scrollbar-width:none}
+.gift-rarity-filters::-webkit-scrollbar{display:none}
+.gift-rarity-filters button{display:flex;align-items:center;gap:6px;flex:none;padding:8px 11px;border:1px solid #ffffff17;border-radius:10px;background:#ffffff06;color:#9da6ba;font-size:9px;font-weight:800;white-space:nowrap;cursor:pointer;transition:background .2s,border-color .2s,color .2s,transform .2s}
+.gift-rarity-filters button:active{transform:scale(.96)}
+.gift-rarity-filters button.active{border-color:#aa98ff66;background:#9a84ff20;color:#e0d9ff;box-shadow:0 3px 14px #9b83ff14}
+.gift-rarity-filters button i{font-style:normal;color:#c8bdff}
+.gift-rarity.rarity-common{color:#c3ccda;border-color:#aeb8c955;background:#69758925}
+.gift-rarity.rarity-rare{color:#8bd7ff;border-color:#63bfff66;background:#328acb25}
+.gift-rarity.rarity-epic{color:#d2a8ff;border-color:#b28aff70;background:#8d58d52b}
+.gift-rarity.rarity-legendary{color:#ffdb86;border-color:#e7bd687a;background:#b57a2b35;box-shadow:0 0 15px #d5a34b1b}
+.gift-hub-card:has(.rarity-legendary) .gift-hub-art{background:radial-gradient(ellipse at 50% 58%,#e8bb5b25,transparent 65%),linear-gradient(180deg,#ffffff04,transparent)}
+.gift-hub-card:has(.rarity-epic) .gift-hub-art{background:radial-gradient(ellipse at 50% 58%,#b18aff25,transparent 65%),linear-gradient(180deg,#ffffff04,transparent)}
+.gift-collection-progress{max-width:920px;height:7px;margin:-3px 0 17px;overflow:hidden;border:1px solid #ffffff12;border-radius:99px;background:#ffffff0a}
+.gift-collection-progress i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7864db,#b6a3ff,#e8c777);box-shadow:0 0 13px #a58cff8a;transition:width .65s cubic-bezier(.2,.85,.25,1);position:relative}
+.gift-collection-progress i:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent,#ffffff85,transparent);transform:translateX(-100%);animation:gift-progress-shine 2.8s ease-in-out infinite}
+@keyframes gift-progress-shine{0%,35%{transform:translateX(-100%)}80%,100%{transform:translateX(100%)}}
+.theme-light .gift-rarity-filters button{background:#fff;border-color:#e5e4ee;color:#707990}
+.theme-light .gift-rarity-filters button.active{background:#eeeaff;color:#5948bc;border-color:#d1c8ff}
+.theme-light .gift-rarity.rarity-common{color:#667387;background:#edf0f5}
+.theme-light .gift-rarity.rarity-rare{color:#247eae;background:#e4f5ff}
+.theme-light .gift-rarity.rarity-epic{color:#8251b8;background:#f1e8ff}
+.theme-light .gift-rarity.rarity-legendary{color:#91651b;background:#fff3d7}
+@media(max-width:650px){.gift-rarity-filters{margin-left:-1px;margin-right:-1px;gap:6px}.gift-rarity-filters button{padding:8px 10px}.gift-collection-progress{margin-top:-5px}}
+@media(prefers-reduced-motion:reduce){.gift-collection-progress i,.gift-collection-progress i:after{transition:none;animation:none}}
