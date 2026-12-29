@@ -701,3 +701,42 @@ button:disabled{cursor:not-allowed}
 .theme-light .gift-rarity.rarity-legendary{color:#91651b;background:#fff3d7}
 @media(max-width:650px){.gift-rarity-filters{margin-left:-1px;margin-right:-1px;gap:6px}.gift-rarity-filters button{padding:8px 10px}.gift-collection-progress{margin-top:-5px}}
 @media(prefers-reduced-motion:reduce){.gift-collection-progress i,.gift-collection-progress i:after{transition:none;animation:none}}
+
+
+/* ZENX achievements — collectible quest board */
+.achievement-board{max-width:920px;margin:0 auto 34px;animation:achievement-board-in .48s cubic-bezier(.2,.85,.25,1) both}
+.achievement-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.achievement-card{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;min-width:0;padding:14px;border:1px solid #ffffff13;border-radius:17px;background:linear-gradient(135deg,#ffffff08,#ffffff03 70%);box-shadow:inset 0 1px #ffffff0b,0 8px 24px #0002;overflow:hidden;transition:border-color .25s,background .25s,transform .25s}
+.achievement-card:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 30%,#ffffff0b 50%,transparent 70%);transform:translateX(-110%);transition:transform .7s}
+.achievement-card:hover:before{transform:translateX(110%)}
+.achievement-card.ready{border-color:#aa91ff55;background:radial-gradient(ellipse at 0 0,#9274ff19,transparent 60%),#ffffff05}
+.achievement-card.claimed{border-color:#e5c16b55;background:radial-gradient(ellipse at 0 0,#e5c16b13,transparent 60%),#ffffff05}
+.achievement-icon{display:grid;place-items:center;width:46px;height:46px;border:1px solid #a995ff35;border-radius:14px;background:linear-gradient(145deg,#9d83ff24,#ffffff08);font-size:22px;box-shadow:inset 0 1px #ffffff1a,0 5px 15px #0002}
+.achievement-card.ready .achievement-icon{border-color:#b9a1ff88;box-shadow:0 0 22px #a58aff28,inset 0 1px #ffffff25;animation:achievement-ready-pulse 2.4s ease-in-out infinite}
+.achievement-card.claimed .achievement-icon{border-color:#e8c77780;background:linear-gradient(145deg,#e5bc652e,#ffffff08)}
+.achievement-info{position:relative;z-index:1;min-width:0}
+.achievement-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.achievement-title-row b{color:var(--text-primary,#f3f2fa);font-size:12px;font-weight:850}
+.achievement-title-row span{flex:none;color:#d9bd78;font-size:10px;font-weight:850}
+.achievement-info p{margin:5px 0 9px;color:var(--text-muted,#9ba3b5);font-size:10px;line-height:1.4}
+.achievement-progress{height:5px;overflow:hidden;border-radius:99px;background:#ffffff12}
+.achievement-progress i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7967d7,#b8a4ff);box-shadow:0 0 9px #a18aff66;transition:width .5s cubic-bezier(.2,.85,.25,1)}
+.achievement-card.claimed .achievement-progress i{background:linear-gradient(90deg,#b58d43,#f1d48a)}
+.achievement-info small{display:block;margin-top:5px;color:#8d96aa;font-size:9px;font-weight:700}
+.achievement-card>button{position:relative;z-index:1;min-width:78px;padding:8px 10px;border:1px solid #a995ff35;border-radius:10px;background:#9b84ff14;color:#d8ceff;font-size:9px;font-weight:850;cursor:pointer;transition:transform .2s,background .2s,border-color .2s}
+.achievement-card>button:not(:disabled):hover{transform:translateY(-2px);background:#9b84ff2b;border-color:#b9a5ff88}
+.achievement-card>button:disabled{opacity:.5;cursor:default}
+.achievement-card.claimed>button{border-color:#d8b96c50;background:#d8b96c16;color:#f0d58d;opacity:1}
+.achievement-notice{margin:0 0 12px;padding:11px 13px;border:1px solid #8e7de64d;border-radius:12px;background:#8e7de615;color:#dcd4ff;font-size:11px;animation:achievement-notice-in .3s ease-out both}
+.achievement-footnote{margin:13px 2px;color:#858da1;font-size:10px;line-height:1.5}
+@keyframes achievement-board-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes achievement-ready-pulse{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.045);filter:brightness(1.2)}}
+@keyframes achievement-notice-in{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+.theme-light .achievement-card{border-color:#e5e5ef;background:linear-gradient(135deg,#fff,#f8f7ff);box-shadow:0 5px 18px #2620440a}
+.theme-light .achievement-card.ready{background:linear-gradient(135deg,#f1edff,#fff)}
+.theme-light .achievement-card.claimed{background:linear-gradient(135deg,#fff8e8,#fff)}
+.theme-light .achievement-title-row b{color:#29283b}
+.theme-light .achievement-info p{color:#777b8d}
+.theme-light .achievement-notice{background:#f0edff;color:#574c9a;border-color:#d8d0ff}
+@media(max-width:700px){.achievement-grid{grid-template-columns:1fr;gap:9px}.achievement-card{grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:11px}.achievement-icon{width:40px;height:40px;font-size:19px}.achievement-card>button{min-width:68px;padding:8px 7px}}
+@media(prefers-reduced-motion:reduce){.achievement-board,.achievement-card:before,.achievement-card.ready .achievement-icon,.achievement-notice{animation:none!important}.achievement-progress i,.achievement-card>button{transition:none!important}}
