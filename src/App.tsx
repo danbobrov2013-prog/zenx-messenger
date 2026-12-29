@@ -530,7 +530,7 @@ export default function App() {
     setSearchActive(true);
     const { data, error } = await supabase.from('messages')
       .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id')
-      .ilike('body', `%${term.replace(/[%_\\]/g, '\\  async function authenticate(event: React.FormEvent) {')}%`)
+      .ilike('body', `%${term}%`)
       .order('created_at', { ascending: false })
       .limit(100);
     if (error) {
