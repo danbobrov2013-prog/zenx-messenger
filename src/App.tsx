@@ -225,6 +225,23 @@ export default function App() {
       });
     return () => { alive = false; };
   }, [session?.user.id]);
+  
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId) return;
+    const channel = client.channel(`zenx-saved-messages-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'saved_messages', filter: `user_id=eq.${userId}` }, async () => {
+        const { data, error } = await client.from('saved_messages')
+          .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at)')
+          .order('created_at', { ascending: false }).limit(200);
+        if (!error) setSavedMessages((data ?? []).filter((row: any) => row.messages).map((row: any) => ({
+          id: row.id, message_id: row.message_id, created_at: row.created_at, message: row.messages as Message,
+        })));
+      })
+      .subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [session?.user.id]);
 
   useEffect(() => {
     if (!supabase || !session?.user.id) return;
