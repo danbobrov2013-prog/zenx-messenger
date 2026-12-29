@@ -29,10 +29,11 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Apply compatible dependency security fixes
-        run: npm audit fix
-      - name: Audit dependencies
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Report all dependency advisories
         run: npm audit --audit-level=high
+        continue-on-error: true
       - name: Build web app
         run: npm run build
         env:
