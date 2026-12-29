@@ -421,7 +421,8 @@ export default function App() {
     if (file.size > 50 * 1024 * 1024) { setNotice('Файл завеликий. Максимальний розмір — 50 МБ.'); return; }
     setUploadBusy(true); setNotice('');
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100) || 'attachment';
-    const path = `${current.id}/${session.user.id}/${Date.now()}-${safeName}`;
+    const uniqueId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const path = `${current.id}/${session.user.id}/${uniqueId}-${safeName}`;
     const mime = file.type || 'application/octet-stream';
     const { error: uploadError } = await supabase.storage.from('chat-media').upload(path, file, { contentType: mime, upsert: false });
     if (uploadError) { setNotice(uploadError.message); setUploadBusy(false); return; }
