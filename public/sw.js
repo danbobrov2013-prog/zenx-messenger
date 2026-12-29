@@ -1,5 +1,6 @@
-const CACHE = 'zenx-messenger-v1';
-const CORE = ['/', '/index.html', '/zenx-icon.svg', '/manifest.webmanifest'];
+const CACHE = 'zenx-messenger-v2';
+const BASE = self.registration.scope;
+const CORE = [BASE, new URL('index.html', BASE).href, new URL('zenx-icon.svg', BASE).href, new URL('manifest.webmanifest', BASE).href];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)));
   self.skipWaiting();
