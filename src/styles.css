@@ -259,3 +259,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
  .call-videos video{max-height:42vh}
 }
 @media(prefers-reduced-motion:reduce){.message-line,.call-overlay,.call-avatar,.recording-dot,.compose-icon.recording-active{animation:none!important}}
+
+.call-toggle{background:linear-gradient(145deg,#343b52,#252c40);border:1px solid #505a75!important}
+.call-toggle:hover{background:#3a4260;transform:translateY(-1px)}
