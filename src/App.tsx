@@ -178,7 +178,7 @@ export default function App() {
 
   useEffect(() => {
     if (!session?.user.id || pinnedOwner !== session.user.id) return;
-    localStorage.setItem(`zenx-pinned-chats:${session.user.id}`, JSON.stringify(pinnedChatIds));
+    try { localStorage.setItem(`zenx-pinned-chats:${session.user.id}`, JSON.stringify(pinnedChatIds)); } catch { /* Local pinning remains available for this session. */ }
   }, [pinnedChatIds, pinnedOwner, session?.user.id]);
 
   useEffect(() => {
@@ -699,7 +699,7 @@ export default function App() {
         <div className="avatar">{initials(chatName(chat))}</div><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b>{pinnedChatIds.includes(chat.id) && <Pin size={12} className="chat-pinned-mark"/>}<time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{chatPreview(chat.messages.at(-1)?.body)}</span></div></div>
       </motion.button><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button></div>)}
       {!visibleChats.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : pinnedOnly ? 'Закріплених чатів поки немає.' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
-      <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.1.0</b></span></div>
+      <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.4.0</b></span></div>
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
