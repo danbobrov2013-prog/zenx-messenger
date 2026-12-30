@@ -1360,8 +1360,12 @@ export default function App() {
     } catch (error) {
       console.error('ZENX media send failed', { kind, conversationId, name: safeName, size: file.size, error });
       if (uploadedPaths.length) {
-        const { error: cleanupError } = await client.storage.from('chat-media').remove(uploadedPaths);
-        if (cleanupError) console.error('ZENX media cleanup failed', cleanupError);
+        try {
+          const { error: cleanupError } = await client.storage.from('chat-media').remove(uploadedPaths);
+          if (cleanupError) console.error('ZENX media cleanup failed', cleanupError);
+        } catch (cleanupError) {
+          console.error('ZENX media cleanup request failed', cleanupError);
+        }
       }
       setNotice(error instanceof Error ? error.message : 'Не удалось отправить вложение. Проверь соединение и попробуй снова.');
       return false;
@@ -1430,6 +1434,7 @@ export default function App() {
           frameRate: { ideal: 30, max: 30 },
         },
       });
+      recordStreamRef.current = stream;
       const track = stream.getVideoTracks()[0];
       if (!track) throw new Error('Камера не вернула видеопоток.');
       try {
@@ -1506,16 +1511,19 @@ export default function App() {
           },
         });
       }
+      temporaryVideoStream = newVideoStream;
       const newTrack = newVideoStream.getVideoTracks()[0];
       if (!newTrack) throw new Error('Не удалось переключить камеру.');
       const nextStream = new MediaStream([...oldStream.getAudioTracks(), newTrack]);
       oldStream.getVideoTracks().forEach(track => track.stop());
       recordStreamRef.current = nextStream;
+      temporaryVideoStream = null;
       setRecordingPreview(nextStream);
       setCameraFacing(nextFacing);
       setTorchEnabled(false);
       refreshTorchSupport(nextStream);
     } catch (error) {
+      temporaryVideoStream?.getTracks().forEach(track => track.stop());
       console.error('ZENX camera switch failed', error);
       setNotice(error instanceof Error ? error.message : 'Не удалось переключить камеру на этом устройстве.');
     } finally {
@@ -1540,7 +1548,7 @@ export default function App() {
     const next = !torchEnabled;
     try {
       await track.applyConstraints({
-        advanced: [{ torch: next } as MediaTrackConstraintSet],
+        advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
       });
       setTorchEnabled(next);
     } catch (error) {
