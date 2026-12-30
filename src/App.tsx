@@ -1448,7 +1448,6 @@ export default function App() {
         // Keep the best camera mode supported by this device.
       }
       recordTargetConversationRef.current = targetId;
-      recordStreamRef.current = stream;
       setCameraFacing('user');
       setTorchEnabled(false);
       refreshTorchSupport(stream);
@@ -1471,6 +1470,7 @@ export default function App() {
     setCameraBusy(true);
     setNotice('');
     const nextFacing: 'user' | 'environment' = cameraFacing === 'user' ? 'environment' : 'user';
+    let temporaryVideoStream: MediaStream | null = null;
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const cameras = devices.filter(device => device.kind === 'videoinput');
