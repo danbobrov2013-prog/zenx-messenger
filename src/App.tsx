@@ -1174,24 +1174,51 @@ export default function App() {
   };
 
   async function toggleFavorite(message: Message) {
-    if (!supabase || !session?.user.id || favoriteBusyId !== null) return;
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId || favoriteBusyId !== null) return;
     setFavoriteBusyId(message.id);
-    const existing = savedMessages.find(saved => saved.message_id === message.id);
-    if (existing) {
-      const { error } = await supabase.from('saved_messages').delete()
-        .eq('id', existing.id).eq('user_id', session.user.id);
-      if (error) setNotice(error.message);
-      else setSavedMessages(current => current.filter(saved => saved.id !== existing.id));
-    } else {
-      const { data, error } = await supabase.from('saved_messages')
-        .insert({ user_id: session.user.id, message_id: message.id })
-        .select('id,message_id,created_at').single();
-      if (error) setNotice(error.code === '23505' ? 'Це повідомлення вже є в обраному.' : error.message);
-      else if (data) setSavedMessages(current => [{ ...data, message }, ...current]);
+    setNotice('');
+    try {
+      const existing = savedMessages.find(saved => saved.message_id === message.id);
+      if (existing) {
+        const { error } = await client.from('saved_messages').delete()
+          .eq('id', existing.id).eq('user_id', userId);
+        if (error) throw error;
+        setSavedMessages(current => current.filter(saved => saved.id !== existing.id));
+        setNotice('Сообщение удалено из избранного.');
+      } else {
+        const { data, error } = await client.from('saved_messages')
+          .insert({ user_id: userId, message_id: message.id })
+          .select('id,message_id,created_at').single();
+        if (error) {
+          if (error.code === '23505') {
+            setNotice('Это сообщение уже есть в избранном.');
+            return;
+          }
+          throw error;
+        }
+        if (!data) throw new Error('Сервер не подтвердил сохранение сообщения.');
+        setSavedMessages(current => [
+          { ...data, message },
+          ...current.filter(saved => saved.message_id !== message.id),
+        ]);
+        setNotice('Сообщение добавлено в избранное.');
+      }
+    } catch (error) {
+      console.error('ZENX favorite update failed:', error);
+      setNotice(error instanceof Error ? error.message : 'Не удалось обновить избранное. Проверь соединение и доступ к чату.');
+      // Reconcile local state with the server after a failed or ambiguous request.
+      const { data } = await client.from('saved_messages')
+        .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name)')
+        .eq('user_id', userId).order('created_at', { ascending: false }).limit(200);
+      if (data) setSavedMessages(data.filter((row: any) => row.messages).map((row: any) => ({
+        id: row.id, message_id: row.message_id, created_at: row.created_at, message: row.messages as Message,
+      })));
+    } finally {
+      setFavoriteBusyId(null);
     }
-    setFavoriteBusyId(null);
   }
-
 
   async function sendPrivateNote(event?: React.FormEvent) {
     event?.preventDefault();
@@ -1466,87 +1493,80 @@ export default function App() {
 
   async function switchCircleCamera() {
     const oldStream = recordStreamRef.current;
-    if (!oldStream || recordingKind === 'circle' || cameraBusy) return;
+    const oldTrack = oldStream?.getVideoTracks()[0];
+    if (!oldStream || !oldTrack || recordingKind === 'circle' || cameraBusy) return;
 
-    setCameraBusy(true);
-    setNotice('');
+    // Capture the active device before stopping it; Android may clear getSettings()
+    // once a camera track has been stopped.
+    const oldSettings = oldTrack.getSettings();
+    const oldDeviceId = oldSettings.deviceId;
     const oldFacing = cameraFacing;
     const nextFacing: 'user' | 'environment' = oldFacing === 'user' ? 'environment' : 'user';
     const audioTracks = oldStream.getAudioTracks();
+    setCameraBusy(true);
+    setNotice('');
 
-    const cameraConstraints = (facing: 'user' | 'environment', exact = false): MediaStreamConstraints => ({
+    const constraints = (facing: 'user' | 'environment', deviceId?: string): MediaStreamConstraints => ({
       audio: false,
       video: {
-        facingMode: exact ? { exact: facing } : { ideal: facing },
+        ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facing } }),
         width: { ideal: 720, max: 960 },
         height: { ideal: 720, max: 960 },
         aspectRatio: { ideal: 1 },
         frameRate: { ideal: 30, max: 30 },
       },
     });
-
-    const startFacingCamera = async (facing: 'user' | 'environment') => {
+    const acquire = async (facing: 'user' | 'environment') => {
       try {
-        return await navigator.mediaDevices.getUserMedia(cameraConstraints(facing, true));
-      } catch (exactError) {
-        console.warn('Exact facingMode unavailable; trying ideal facingMode.', exactError);
-        return navigator.mediaDevices.getUserMedia(cameraConstraints(facing, false));
+        return await navigator.mediaDevices.getUserMedia({
+          ...constraints(facing),
+          video: { ...(constraints(facing).video as MediaTrackConstraints), facingMode: { exact: facing } },
+        });
+      } catch {
+        return navigator.mediaDevices.getUserMedia(constraints(facing));
       }
     };
 
-    oldStream.getVideoTracks().forEach(track => track.stop());
+    // Some Android camera HALs cannot open front and rear cameras simultaneously.
+    oldTrack.stop();
     try {
-      let newVideoStream: MediaStream;
+      let nextVideoStream: MediaStream;
       try {
-        newVideoStream = await startFacingCamera(nextFacing);
+        nextVideoStream = await acquire(nextFacing);
       } catch (facingError) {
-        console.warn('FacingMode camera switch failed; trying the next enumerated camera.', facingError);
         const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
-        const activeDeviceId = oldStream.getVideoTracks()[0]?.getSettings().deviceId;
-        const activeIndex = cameras.findIndex(device => device.deviceId === activeDeviceId);
-        const nextCamera = cameras.length > 1
-          ? cameras[(activeIndex < 0 ? 0 : activeIndex + 1) % cameras.length]
+        const oldIndex = cameras.findIndex(device => device.deviceId === oldDeviceId);
+        const alternative = cameras.length > 1
+          ? cameras[(oldIndex < 0 ? 0 : oldIndex + 1) % cameras.length]
           : null;
-        if (!nextCamera?.deviceId) throw facingError;
-        newVideoStream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            deviceId: { exact: nextCamera.deviceId },
-            width: { ideal: 720, max: 960 },
-            height: { ideal: 720, max: 960 },
-            aspectRatio: { ideal: 1 },
-            frameRate: { ideal: 30, max: 30 },
-          },
-        });
+        if (!alternative?.deviceId) throw facingError;
+        nextVideoStream = await navigator.mediaDevices.getUserMedia(constraints(nextFacing, alternative.deviceId));
       }
 
-      const nextTrack = newVideoStream.getVideoTracks()[0];
+      const nextTrack = nextVideoStream.getVideoTracks()[0];
       if (!nextTrack) {
-        newVideoStream.getTracks().forEach(track => track.stop());
-        throw new Error('Новая камера не вернула видеопоток.');
+        nextVideoStream.getTracks().forEach(track => track.stop());
+        throw new Error('Камера не вернула видеопоток.');
       }
-      const actualFacing = nextTrack.getSettings().facingMode;
       const nextStream = new MediaStream([...audioTracks, nextTrack]);
       recordStreamRef.current = nextStream;
       setRecordingPreview(nextStream);
-      setCameraFacing(actualFacing === 'environment' ? 'environment' : actualFacing === 'user' ? 'user' : nextFacing);
+      const actualFacing = nextTrack.getSettings().facingMode;
+      setCameraFacing(actualFacing === 'environment' || actualFacing === 'user' ? actualFacing : nextFacing);
       setTorchEnabled(false);
       refreshTorchSupport(nextStream);
     } catch (switchError) {
       console.error('ZENX camera switch failed; restoring previous camera.', switchError);
       try {
-        const restoredVideoStream = await startFacingCamera(oldFacing);
-        const restoredTrack = restoredVideoStream.getVideoTracks()[0];
-        if (!restoredTrack) {
-          restoredVideoStream.getTracks().forEach(track => track.stop());
-          throw new Error('Не удалось восстановить прежнюю камеру.');
-        }
-        const restoredStream = new MediaStream([...audioTracks, restoredTrack]);
-        recordStreamRef.current = restoredStream;
-        setRecordingPreview(restoredStream);
+        const restoredStream = await acquire(oldFacing);
+        const restoredTrack = restoredStream.getVideoTracks()[0];
+        if (!restoredTrack) throw new Error('Предыдущая камера не восстановилась.');
+        const restored = new MediaStream([...audioTracks, restoredTrack]);
+        recordStreamRef.current = restored;
+        setRecordingPreview(restored);
         setCameraFacing(oldFacing);
-        refreshTorchSupport(restoredStream);
-        setNotice('Не удалось переключить камеру. Вернул предыдущую.');
+        refreshTorchSupport(restored);
+        setNotice('Не удалось переключить камеру. Предыдущая камера восстановлена.');
       } catch (restoreError) {
         console.error('ZENX camera restore failed.', restoreError);
         audioTracks.forEach(track => track.stop());
@@ -1555,7 +1575,7 @@ export default function App() {
         setRecordingPreview(null);
         setTorchEnabled(false);
         setTorchSupported(false);
-        setNotice('Не удалось переключить камеру и восстановить предыдущую. Закрой камеру и открой снова.');
+        setNotice('Камера отключилась. Закрой окно и открой видеокружок заново.');
       }
     } finally {
       setCameraBusy(false);
