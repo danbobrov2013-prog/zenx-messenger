@@ -16,6 +16,7 @@ type SavedMessage = { id: string; message_id: number; created_at: string; messag
 type PrivateNote = { id: string; user_id: string; body: string; created_at: string; updated_at: string };
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
 type ChatFolder = { id: string; name: string; color: string };
+type RecentCall = { id: string; conversation_id: string; contact_name: string; created_at: string; direction: 'incoming' | 'outgoing'; video: boolean };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
 type GiftRarityKey = 'common' | 'rare' | 'epic' | 'legendary';
 const getGiftRarity = (item: GiftItem): {key: GiftRarityKey; label: string; rank: number} => item.price <= 10 ? {key:'common',label:'ОБЫЧНЫЙ',rank:1} : item.price <= 20 ? {key:'rare',label:'РЕДКИЙ',rank:2} : item.price <= 35 ? {key:'epic',label:'ЭПИЧЕСКИЙ',rank:3} : {key:'legendary',label:'ЛЕГЕНДАРНЫЙ',rank:4};
@@ -224,6 +225,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'chats' | 'contacts' | 'settings' | 'profile' | 'gifts'>('chats');
   const [theme, setTheme] = useState<'glass' | 'midnight' | 'dark' | 'light'>(() => (localStorage.getItem('zenx-theme') as 'glass' | 'midnight' | 'dark' | 'light') || 'dark');
   const [chatWallpaper, setChatWallpaper] = useState<'graphite' | 'midnight' | 'blue' | 'plum'>(() => (localStorage.getItem('zenx-chat-wallpaper') as 'graphite' | 'midnight' | 'blue' | 'plum') || 'graphite');
+  const [recentCalls, setRecentCalls] = useState<RecentCall[]>([]);
+  const [recentCallsOwner, setRecentCallsOwner] = useState<string | null>(null);
+  const lastCallRecordRef = useRef<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileName, setProfileName] = useState('');
   const [profileUsername, setProfileUsername] = useState('');
@@ -727,6 +731,25 @@ export default function App() {
 
   const favoriteChat = chats.find(chat => chat.kind === 'saved') ?? null;
   const current = chats.find(chat => chat.id === activeId) ?? null;
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId) { setRecentCalls([]); setRecentCallsOwner(null); return; }
+    let stored: unknown = [];
+    try { stored = JSON.parse(localStorage.getItem(`zenx-recent-calls:${userId}`) || '[]'); } catch { stored = []; }
+    setRecentCalls(Array.isArray(stored) ? stored.filter((item): item is RecentCall =>
+      Boolean(item && typeof item.id === 'string' && typeof item.conversation_id === 'string'
+        && typeof item.contact_name === 'string' && typeof item.created_at === 'string'
+        && (item.direction === 'incoming' || item.direction === 'outgoing')
+        && typeof item.video === 'boolean')) : []);
+    setRecentCallsOwner(userId);
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId || recentCallsOwner !== userId) return;
+    try { localStorage.setItem(`zenx-recent-calls:${userId}`, JSON.stringify(recentCalls.slice(0, 40))); } catch { /* Local call history remains in memory. */ }
+  }, [recentCalls, recentCallsOwner, session?.user.id]);
+
   const visibleGiftCatalog = giftCatalog.filter(item => (giftRarityFilter === 'all' || getGiftRarity(item).key === giftRarityFilter) && item.title.toLowerCase().includes(giftSearch.trim().toLowerCase())).sort((a,b) => giftSort === 'price-low' ? a.price-b.price : giftSort === 'price-high' ? b.price-a.price : 0);
   const ownedGiftKinds = giftInventory.filter(item => item.quantity > 0).length;
   const giftCollectionProgress = giftCatalog.length ? Math.round((ownedGiftKinds / giftCatalog.length) * 100) : 0;
@@ -817,6 +840,33 @@ export default function App() {
   }, [session?.user.id, activeTab, current?.id, current?.kind, showOnlineStatus]);
 
   const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
+  function recordRecentCall(direction: 'incoming' | 'outgoing', video: boolean) {
+    if (!current || current.kind !== 'direct' || !session?.user.id) return;
+    const peer = otherMembers(current)[0];
+    const entry: RecentCall = {
+      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()),
+      conversation_id: current.id,
+      contact_name: peer?.display_name ?? peer?.username ?? chatName(current),
+      created_at: new Date().toISOString(),
+      direction,
+      video,
+    };
+    setRecentCalls(existing => [entry, ...existing].slice(0, 40));
+  }
+
+  useEffect(() => {
+    if (call.status === 'incoming' || call.status === 'calling') {
+      const direction = call.status === 'incoming' ? 'incoming' : 'outgoing';
+      const key = `${current?.id ?? ''}:${direction}`;
+      if (current?.kind === 'direct' && lastCallRecordRef.current !== key) {
+        recordRecentCall(direction, call.videoEnabled);
+        lastCallRecordRef.current = key;
+      }
+    } else if (call.status === 'idle' || call.status === 'ended') {
+      lastCallRecordRef.current = null;
+    }
+  }, [call.status, call.videoEnabled, current?.id, current?.kind]);
+
 
   useEffect(() => {
     if (call.status !== 'connected') { setCallSeconds(0); return; }
@@ -1376,7 +1426,7 @@ export default function App() {
         </section></div>}
       </> : <div className="welcome"><div className="auth-brand"><Sparkles size={36}/></div><h2>ZENX MESSENGER</h2><p>Обери чат або знайди контакт, щоб почати спілкування.</p><button className="auth-submit" onClick={openPeople}>Знайти людей</button></div>}
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice('')}>×</button></div>}
-    </main> : activeTab === 'contacts' ? <main className="tab-screen contacts-screen"><header className="tab-heading contacts-heading"><h1>Контакты</h1><div className="contacts-heading-actions"><button type="button" className="icon-btn" onClick={() => document.getElementById('zenx-contact-search')?.focus()} aria-label="Поиск контактов"><Search size={19}/></button><button type="button" className="icon-btn" onClick={() => void openGroupCreator()} aria-label="Создать группу"><Users size={19}/></button></div></header><div className="contacts-quick-actions"><button type="button" onClick={() => void inviteFriends()}><span className="contact-quick-icon invite"><UserRound size={21}/><Plus size={12}/></span><span><b>Пригласить друзей</b><small>Поделиться ссылкой на ZENX</small></span><ChevronRight size={17}/></button><button type="button" onClick={() => void openGroupCreator()}><span className="contact-quick-icon group"><Users size={21}/></span><span><b>Создать группу</b><small>Начать общий чат</small></span><ChevronRight size={17}/></button></div><div className="tab-search contacts-search"><Search size={17}/><input id="zenx-contact-search" placeholder="Поиск людей…" value={query} onChange={e => setQuery(e.target.value)}/></div><div className="contacts-section-title">Пользователи ZENX <span>{people.length}</span></div><div className="contacts-grid">{people.filter(p => (p.display_name + p.username).toLowerCase().includes(query.toLowerCase())).map(person => <div className="contact-card" key={person.id}><UserAvatar className="avatar" name={person.display_name} avatarUrl={person.avatar_url}/><div className="contact-copy"><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів. Нові акаунти з’являться тут після реєстрації.</div>}</div></main> : activeTab === 'settings' ? <main className="tab-screen settings-screen">
+    </main> : activeTab === 'contacts' ? <main className="tab-screen contacts-screen"><header className="tab-heading contacts-heading"><h1>Контакты</h1><div className="contacts-heading-actions"><button type="button" className="icon-btn" onClick={() => document.getElementById('zenx-contact-search')?.focus()} aria-label="Поиск контактов"><Search size={19}/></button><button type="button" className="icon-btn" onClick={() => void openGroupCreator()} aria-label="Создать группу"><Users size={19}/></button></div></header><div className="contacts-quick-actions"><button type="button" onClick={() => void inviteFriends()}><span className="contact-quick-icon invite"><UserRound size={21}/><Plus size={12}/></span><span><b>Пригласить друзей</b><small>Поделиться ссылкой на ZENX</small></span><ChevronRight size={17}/></button><button type="button" onClick={() => document.getElementById('recent-calls')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><span className="contact-quick-icon calls"><Phone size={21}/></span><span><b>Недавние вызовы</b><small>{recentCalls.length ? `Последние ${Math.min(recentCalls.length, 6)} звонков` : 'История звонков пока пуста'}</small></span><ChevronRight size={17}/></button></div><div className="tab-search contacts-search"><Search size={17}/><input id="zenx-contact-search" placeholder="Поиск людей…" value={query} onChange={e => setQuery(e.target.value)}/></div><div className="contacts-section-title">Пользователи ZENX <span>{people.length}</span></div><div className="contacts-grid">{people.filter(p => (p.display_name + p.username).toLowerCase().includes(query.toLowerCase())).map(person => <div className="contact-card" key={person.id}><UserAvatar className="avatar" name={person.display_name} avatarUrl={person.avatar_url}/><div className="contact-copy"><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів. Нові акаунти з’являться тут після реєстрації.</div>}</div><section id="recent-calls" className="recent-calls-section"><div className="contacts-section-title">Недавние вызовы <span>{recentCalls.length}</span></div>{recentCalls.slice(0, 6).map(item => <button type="button" className="recent-call-row" key={item.id} onClick={() => { setActiveId(item.conversation_id); setActiveTab('chats'); setMobileChat(true); }}><span className={`recent-call-icon ${item.direction}`}>{item.video ? <Video size={18}/> : <Phone size={18}/>}</span><span className="recent-call-copy"><b>{item.contact_name}</b><small>{item.direction === 'incoming' ? 'Входящий' : 'Исходящий'} · {item.video ? 'видеозвонок' : 'аудиозвонок'}</small></span><time>{new Date(item.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</time></button>)}{!recentCalls.length && <div className="recent-calls-empty">Здесь появятся входящие и исходящие звонки.</div>}</section></main> : activeTab === 'settings' ? <main className="tab-screen settings-screen">
       <header className="tab-heading settings-heading"><div className="eyebrow"><SlidersHorizontal size={12}/> ZENX CONTROL CENTER</div><h1>Настройки</h1><p>Внешний вид, поведение чатов и приватность.</p><div className="settings-heading-meta"><span><span className="pulse"/> Параметры сохраняются на этом устройстве</span><b>ZENX 2.1</b></div></header>
       <section className="settings-section settings-account-card"><div className="settings-title"><UserRound size={18}/><div><b>Аккаунт и аватар</b><span>Фото, которое видят собеседники</span></div></div><div className="settings-avatar-row"><button type="button" className="settings-avatar-preview" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy} aria-label="Изменить фотографию профиля"><UserAvatar className="settings-avatar-large" name={profile?.display_name ?? session.user.email ?? 'Z'} avatarUrl={currentAvatarUrl}/><span className="settings-avatar-camera"><Camera size={14}/></span></button><div className="settings-avatar-copy"><b>{profile?.display_name ?? 'Профиль ZENX'}</b><span>@{profile?.username ?? 'загрузка'}</span><small>{avatarBusy ? 'Загружаю фотографию…' : currentAvatarUrl ? 'Эта фотография показывается в чатах и контактах' : 'Пока используются инициалы'}</small></div><button type="button" className="settings-avatar-change" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy}>{avatarBusy ? 'Загрузка…' : currentAvatarUrl ? 'Заменить' : 'Добавить фото'}</button></div></section>
       <section className="settings-section"><div className="settings-title"><Palette size={18}/><div><b>Внешний вид</b><span>Тема и читаемость сообщений</span></div></div><div className="theme-grid">
