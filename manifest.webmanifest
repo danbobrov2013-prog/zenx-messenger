@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "ZENX Messenger",
+  "short_name": "ZENX",
+  "description": "A modern private messenger by ZENX.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#090b14",
+  "theme_color": "#0d1020",
+  "orientation": "any",
+  "icons": [
+    {"src":"./zenx-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
+}
