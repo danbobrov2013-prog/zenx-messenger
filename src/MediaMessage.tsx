@@ -45,6 +45,7 @@ function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poste
   const [muted, setMuted] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationMs / 1000);
+  const [playbackError, setPlaybackError] = useState(false);
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   useEffect(() => {
@@ -92,6 +93,8 @@ function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poste
     }
   };
 
+  if (playbackError) return <div className="video-circle-error"><span>Не удалось воспроизвести видео</span><a href={url} target="_blank" rel="noopener noreferrer">Открыть отдельно</a></div>;
+
   return <div ref={containerRef} className={`video-circle-player ${playing ? 'is-playing' : 'is-paused'}`} style={{ '--circle-progress': progress + '%' } as React.CSSProperties}>
     <video
       ref={videoRef}
@@ -107,6 +110,7 @@ function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poste
       onPlay={() => setPlaying(true)}
       onPause={() => setPlaying(false)}
       onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
+      onError={() => setPlaybackError(true)}
       onLoadedMetadata={event => {
         const actual = event.currentTarget.duration;
         if (Number.isFinite(actual) && actual > 0) setDuration(actual);
