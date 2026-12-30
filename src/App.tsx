@@ -1211,7 +1211,54 @@ export default function App() {
     setJumpMessageId(saved.message_id);
   }
 
-  async function uploadAndSendMedia(file: Blob, kind: 'image' | 'video' | 'file' | 'voice' | 'circle', name: string, duration = 0) {
+  async function createVideoPoster(videoBlob: Blob): Promise<Blob | null> {
+    const objectUrl = URL.createObjectURL(videoBlob);
+    return new Promise(resolve => {
+      const video = document.createElement('video');
+      const canvas = document.createElement('canvas');
+      let settled = false;
+      const finish = (result: Blob | null) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        URL.revokeObjectURL(objectUrl);
+        resolve(result);
+      };
+      const capture = () => {
+        const width = video.videoWidth;
+        const height = video.videoHeight;
+        if (!width || !height) { finish(null); return; }
+        const size = Math.min(width, height);
+        const sx = Math.floor((width - size) / 2);
+        const sy = Math.floor((height - size) / 2);
+        canvas.width = 360;
+        canvas.height = 360;
+        const context = canvas.getContext('2d');
+        if (!context) { finish(null); return; }
+        context.drawImage(video, sx, sy, size, size, 0, 0, 360, 360);
+        canvas.toBlob(blob => finish(blob), 'image/jpeg', 0.78);
+      };
+      const timeout = window.setTimeout(() => finish(null), 7000);
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.onloadeddata = () => {
+        if (video.duration > 0.2) {
+          video.onseeked = capture;
+          try { video.currentTime = Math.min(0.15, video.duration / 3); }
+          catch { capture(); }
+        } else capture();
+      };
+      video.onerror = () => finish(null);
+      video.src = objectUrl;
+      video.load();
+    });
+  }
+
+  async function uploadAndSendMedia(file: Blob, kind: 'image' | 'video' | 'file' | 'voice' | 'circle', name: string, duration = 0, posterBlob?: Blob | null) {
     if (!supabase || !current || !session?.user.id) return;
     if (file.size > 50 * 1024 * 1024) { setNotice('Файл завеликий. Максимальний розмір — 50 МБ.'); return; }
     setUploadBusy(true); setNotice('');
@@ -1222,12 +1269,18 @@ export default function App() {
     if (!mime) { setNotice('Цей формат файлу не дозволено. Дозволені фото, відео, аудіо, PDF та поширені документи.'); setUploadBusy(false); return; }
     const { error: uploadError } = await supabase.storage.from('chat-media').upload(path, file, { contentType: mime, upsert: false });
     if (uploadError) { setNotice(uploadError.message); setUploadBusy(false); return; }
-    const media = { kind, path, name, mime, size: file.size, duration };
+    let posterPath: string | undefined;
+    if (kind === 'circle' && posterBlob?.size) {
+      const candidatePosterPath = `${current.id}/${session.user.id}/${uniqueId}-poster.jpg`;
+      const { error: posterError } = await supabase.storage.from('chat-media').upload(candidatePosterPath, posterBlob, { contentType: 'image/jpeg', upsert: false });
+      if (!posterError) posterPath = candidatePosterPath;
+    }
+    const media = { kind, path, name, mime, size: file.size, duration, ...(posterPath ? { poster_path: posterPath } : {}) };
     const { data, error } = await supabase.from('messages')
       .insert({ conversation_id: current.id, sender_id: session.user.id, body: MEDIA_PREFIX + JSON.stringify(media) })
       .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
     if (error) {
-      await supabase.storage.from('chat-media').remove([path]);
+      await supabase.storage.from('chat-media').remove([path, ...(posterPath ? [posterPath] : [])]);
       setNotice(error.message);
     } else {
       setChats(existing => existing.map(chat => chat.id === current.id && !chat.messages.some(m => m.id === data.id)
@@ -1310,7 +1363,12 @@ export default function App() {
         setRecordingPreview(null); setRecordingKind(null);
         if (recordingTimerRef.current !== null) window.clearTimeout(recordingTimerRef.current);
         recordingTimerRef.current = null;
-        if (blob.size && !cancelRecordingRef.current && duration >= 500) void uploadAndSendMedia(blob, kind, recordingName, duration);
+        if (blob.size && !cancelRecordingRef.current && duration >= 500) {
+          void (async () => {
+            const poster = kind === 'circle' ? await createVideoPoster(blob) : null;
+            await uploadAndSendMedia(blob, kind, recordingName, duration, poster);
+          })();
+        }
         else if (cancelRecordingRef.current) setNotice('Запись отменена.');
         else if (duration < 500) setNotice('Запись слишком короткая. Запиши хотя бы полсекунды.');
       };
