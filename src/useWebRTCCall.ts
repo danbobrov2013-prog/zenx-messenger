@@ -90,14 +90,15 @@ export function useWebRTCCall(
             }
           }, 8000);
         }
-      } else if (peer.connectionState === 'failed' || peer.connectionState === 'closed') {
+      } else if (peer.connectionState === 'failed') {
         if (disconnectTimer !== null) window.clearTimeout(disconnectTimer);
         disconnectTimer = null;
+        stopMedia();
         setStatus('ended');
       }
     };
     return peer;
-  }, [sendSignal]);
+  }, [sendSignal, stopMedia]);
 
   const startCall = useCallback(async (withVideo: boolean) => {
     if (!client || !userId || !conversationId || !recipientId || busyRef.current || statusRef.current !== 'idle') return;
