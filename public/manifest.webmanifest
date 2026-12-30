@@ -1,11 +1,16 @@
 {
-  "name": "ZENX MESSENGER",
+  "id": "./",
+  "name": "ZENX Messenger",
   "short_name": "ZENX",
-  "description": "ZENX MESSENGER — приватне спілкування без меж.",
+  "description": "ZENX Messenger — modern private conversations.",
   "lang": "uk",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#090b12",
-  "theme_color": "#090b12",
-  "icons": [{"src": "./zenx-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+  "background_color": "#090b14",
+  "theme_color": "#0d1020",
+  "orientation": "any",
+  "icons": [
+    {"src":"./zenx-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
 }
