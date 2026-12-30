@@ -259,6 +259,7 @@ export default function App() {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [recordingKind, setRecordingKind] = useState<'voice' | 'circle' | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [callSeconds, setCallSeconds] = useState(0);
   const [recordingPreview, setRecordingPreview] = useState<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -811,6 +812,15 @@ export default function App() {
   const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
 
   useEffect(() => {
+    if (call.status !== 'connected') { setCallSeconds(0); return; }
+    const startedAt = Date.now();
+    const tick = () => setCallSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [call.status]);
+
+  useEffect(() => {
     if (localCallVideoRef.current && call.localStream) {
       localCallVideoRef.current.srcObject = call.localStream;
       void localCallVideoRef.current.play().catch(() => undefined);
@@ -1109,7 +1119,7 @@ export default function App() {
       .select('id,user_id,body,created_at,updated_at').single();
     if (error) setNotice(error.message);
     else if (data) {
-      setPrivateNotes(existing => [data as PrivateNote, ...existing]);
+      setPrivateNotes(existing => [data as PrivateNote, ...existing.filter(note => note.id !== data.id)]);
       setNoteDraft('');
       if (soundEnabled) playUiSound('message');
     }
@@ -1354,7 +1364,7 @@ export default function App() {
         {call.status !== 'idle' && <div className="call-overlay"><section className="call-panel">
           {call.videoEnabled ? <div className="call-videos"><video ref={remoteCallVideoRef} autoPlay playsInline/><video ref={localCallVideoRef} autoPlay muted playsInline/></div> : <div className="call-avatar"><Phone size={30}/></div>}
           {!call.videoEnabled && <audio ref={remoteCallAudioRef} autoPlay/>}
-          <div className="call-status-copy"><b>{call.status === 'incoming' ? 'Вхідний дзвінок' : call.status === 'calling' ? 'Виклик…' : call.status === 'connected' ? 'З’єднано' : call.status === 'connecting' ? 'Підключення…' : 'Дзвінок завершено'}</b><span>{chatName(current)} · {call.videoEnabled ? 'Відеодзвінок' : 'Аудіодзвінок'}</span></div>
+          <div className="call-status-copy"><b>{call.status === 'incoming' ? 'Вхідний дзвінок' : call.status === 'calling' ? 'Виклик…' : call.status === 'connected' ? 'З’єднано' : call.status === 'connecting' ? 'Підключення…' : 'Дзвінок завершено'}</b><span>{chatName(current)} · {call.videoEnabled ? 'Відеодзвінок' : 'Аудіодзвінок'}{call.status === 'connected' ? ` · ${String(Math.floor(callSeconds / 60)).padStart(2, '0')}:${String(callSeconds % 60).padStart(2, '0')}` : ''}</span></div>
           <div className="call-controls">{call.status === 'incoming' ? <><button className="call-accept" onClick={() => void call.acceptCall()}><Phone size={17}/> Прийняти</button><button className="call-reject" onClick={() => void call.endCall(true)}><PhoneOff size={17}/> Відхилити</button></> : <>{call.status !== 'ended' && <><button className="call-toggle" onClick={call.toggleMute}>{call.muted ? <MicOff size={16}/> : <Mic size={16}/>} {call.muted ? 'Увімкнути звук' : 'Вимкнути звук'}</button>{call.videoEnabled && <button className="call-toggle" onClick={call.toggleCamera}>{call.cameraOff ? <VideoOff size={16}/> : <Camera size={16}/>} {call.cameraOff ? 'Увімкнути камеру' : 'Вимкнути камеру'}</button>}</>}<button className="call-reject" onClick={() => void call.endCall()}><PhoneOff size={17}/> {call.status === 'ended' ? 'Закрити' : 'Завершити'}</button></>}</div>
         </section></div>}
       </> : <div className="welcome"><div className="auth-brand"><Sparkles size={36}/></div><h2>ZENX MESSENGER</h2><p>Обери чат або знайди контакт, щоб почати спілкування.</p><button className="auth-submit" onClick={openPeople}>Знайти людей</button></div>}
