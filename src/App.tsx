@@ -1686,12 +1686,17 @@ export default function App() {
   }
 
   function recorderOptions(kind: 'voice' | 'circle'): MediaRecorderOptions {
+    // Prefer WebM on Android Chromium/WebView: it is the most consistently
+    // supported recording + playback path there. Fall back to MP4 where needed.
     const mimeCandidates = kind === 'voice'
-      ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
-      : ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/webm'];
-    const mimeType = typeof MediaRecorder.isTypeSupported === 'function'
-      ? mimeCandidates.find(type => MediaRecorder.isTypeSupported(type))
-      : undefined;
+      ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+      : ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'];
+    let mimeType: string | undefined;
+    if (typeof MediaRecorder.isTypeSupported === 'function') {
+      mimeType = mimeCandidates.find(type => {
+        try { return MediaRecorder.isTypeSupported(type); } catch { return false; }
+      });
+    }
     return {
       ...(mimeType ? { mimeType } : {}),
       ...(kind === 'circle'
