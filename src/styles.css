@@ -1430,3 +1430,25 @@ body{background:#090b14;background-image:radial-gradient(ellipse at 12% 0%,#4737
 @media(prefers-reduced-motion:reduce){
  .video-circle-player.is-playing .video-circle-play,.video-circle-play{transition:none!important}
 }
+
+
+/* ZENX 2.4 — forwarded messages */
+.forwarded-label{display:flex;align-items:center;gap:6px;margin:0 0 6px;color:#aebfff;font-size:10px;line-height:1.2}
+.forwarded-label svg{flex:none;opacity:.85}
+.forwarded-label b{font-weight:800;color:#d5ddff}
+.forward-modal{width:min(440px,calc(100vw - 28px));max-height:min(82dvh,720px);display:flex;flex-direction:column;overflow:hidden}
+.forward-preview{flex:none;margin:14px 0;padding:10px 12px;border:1px solid #ffffff17;border-radius:12px;background:#ffffff08;color:#b6bfd0;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.forward-target-list{display:flex;flex-direction:column;gap:3px;min-height:0;overflow:auto}
+.forward-target-row{display:flex;align-items:center;gap:11px;width:100%;min-height:60px;padding:7px 8px;border:0;border-radius:12px;background:transparent;color:#f5f5f8;text-align:left;cursor:pointer;transition:background .15s ease}
+.forward-target-row:hover{background:#ffffff0a}
+.forward-target-row:disabled{opacity:.6;cursor:wait}
+.forward-target-row .avatar{width:42px;height:42px;flex:none;border-radius:50%}
+.forward-target-row>span{display:grid;gap:4px;flex:1;min-width:0}
+.forward-target-row b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.forward-target-row small{font-size:10px;color:#929bae}
+@media(max-width:650px){
+ .forwarded-label{font-size:9px;margin-bottom:5px}
+ .forward-modal{width:calc(100vw - 24px);max-height:80dvh;border-radius:22px}
+ .forward-preview{margin:10px 0;padding:9px 10px;font-size:10px}
+ .forward-target-row{min-height:58px}
+}
