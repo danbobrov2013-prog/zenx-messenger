@@ -36,6 +36,7 @@ const formatTime = (seconds = 0) => {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 };
 const WAVE = [7,12,18,10,23,15,8,19,26,13,9,22,16,28,12,18,8,23,14,19,10,25,15,8,20,13,24,11,17,7];
+let activeCircleVideo: HTMLVideoElement | null = null;
 
 function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poster?: string; durationMs?: number }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -50,22 +51,23 @@ function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poste
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || typeof IntersectionObserver === 'undefined') return;
     video.muted = true;
-    void video.play().catch(() => setPlaying(false));
-
-    if (typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(entries => {
       const entry = entries[0];
       if (!entry) return;
-      if (entry.isIntersecting && !manuallyPausedRef.current) {
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.35 && !manuallyPausedRef.current) {
         void video.play().catch(() => setPlaying(false));
       } else {
         video.pause();
       }
-    }, { threshold: 0.35 });
+    }, { threshold: [0, 0.35], rootMargin: '24px 0px' });
     observer.observe(containerRef.current ?? video);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (activeCircleVideo === video) activeCircleVideo = null;
+      video.pause();
+    };
   }, [url]);
 
   const togglePlayback = () => {
@@ -100,15 +102,22 @@ function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poste
       ref={videoRef}
       src={url}
       playsInline
-      autoPlay
       muted={muted}
       loop
       preload="auto"
       poster={poster || undefined}
       disablePictureInPicture
       controlsList="nodownload noplaybackrate"
-      onPlay={() => setPlaying(true)}
-      onPause={() => setPlaying(false)}
+      onPlay={() => {
+        const video = videoRef.current;
+        if (activeCircleVideo && activeCircleVideo !== video) activeCircleVideo.pause();
+        activeCircleVideo = video;
+        setPlaying(true);
+      }}
+      onPause={() => {
+        if (activeCircleVideo === videoRef.current) activeCircleVideo = null;
+        setPlaying(false);
+      }}
       onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
       onError={() => setPlaybackError(true)}
       onLoadedMetadata={event => {
