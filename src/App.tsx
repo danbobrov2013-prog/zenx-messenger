@@ -10,8 +10,10 @@ import { useWebRTCCall } from './useWebRTCCall';
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to_message_id?: number | null };
 type MessageReaction = { id: number; message_id: number; conversation_id: string; user_id: string; emoji: string };
-const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','🎉'];
+const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','🎉','🥰','😍','😘','🤔','🙏','💯','😎','🥳','🤩','🙌','🫶','🤝','😡','😴','😭','🤣'];
+const CHAT_EMOJIS = ['😀','😃','😄','😁','😆','🥹','😂','🤣','😊','😍','🥰','😘','😎','🤔','🙄','😴','😭','😡','🥳','🤩','😮','👍','👎','👏','🙌','🙏','🤝','🫶','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🔥','✨','🎉','💯','🚀','🌷','☕','❄️','🤗'];
 type SavedMessage = { id: string; message_id: number; created_at: string; message: Message };
+type PrivateNote = { id: string; user_id: string; body: string; created_at: string; updated_at: string };
 type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
 type ChatFolder = { id: string; name: string; color: string };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
@@ -181,6 +183,10 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [chats, setChats] = useState<Chat[]>([]);
   const [savedMessages, setSavedMessages] = useState<SavedMessage[]>([]);
+  const [privateNotes, setPrivateNotes] = useState<PrivateNote[]>([]);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [favoriteBusyId, setFavoriteBusyId] = useState<number | null>(null);
   const [jumpMessageId, setJumpMessageId] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -252,16 +258,26 @@ export default function App() {
   const [messageActionBusy, setMessageActionBusy] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [recordingKind, setRecordingKind] = useState<'voice' | 'circle' | null>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordingPreview, setRecordingPreview] = useState<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordStreamRef = useRef<MediaStream | null>(null);
   const recordingTimerRef = useRef<number | null>(null);
+  const cancelRecordingRef = useRef(false);
   const recordStartedAtRef = useRef(0);
   const localCallVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteCallVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteCallAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (!recordingKind) { setRecordingSeconds(0); return; }
+    const tick = () => setRecordingSeconds(Math.max(0, Math.floor((Date.now() - recordStartedAtRef.current) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 500);
+    return () => window.clearInterval(timer);
+  }, [recordingKind]);
 
   useEffect(() => {
     const userId = session?.user.id;
@@ -375,6 +391,27 @@ export default function App() {
       })
       .subscribe();
     return () => { void client.removeChannel(channel); };
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId) { setPrivateNotes([]); return; }
+    let alive = true;
+    const refreshNotes = async () => {
+      const { data, error } = await client.from('private_notes')
+        .select('id,user_id,body,created_at,updated_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (alive && !error) setPrivateNotes((data ?? []) as PrivateNote[]);
+      if (alive && error) setNotice(error.message);
+    };
+    void refreshNotes();
+    const channel = client.channel(`zenx-private-notes-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_notes', filter: `user_id=eq.${userId}` }, () => { void refreshNotes(); })
+      .subscribe();
+    return () => { alive = false; void client.removeChannel(channel); };
   }, [session?.user.id]);
 
   useEffect(() => {
@@ -718,6 +755,7 @@ export default function App() {
   useEffect(() => {
     setReplyTarget(null);
     setReactionPickerFor(null);
+    setEmojiPickerOpen(false);
   }, [activeId]);
 
   useEffect(() => {
@@ -1060,6 +1098,31 @@ export default function App() {
     setFavoriteBusyId(null);
   }
 
+
+  async function sendPrivateNote(event?: React.FormEvent) {
+    event?.preventDefault();
+    const body = noteDraft.trim();
+    if (!body || !supabase || !session?.user.id || noteBusy) return;
+    setNoteBusy(true);
+    const { data, error } = await supabase.from('private_notes')
+      .insert({ user_id: session.user.id, body })
+      .select('id,user_id,body,created_at,updated_at').single();
+    if (error) setNotice(error.message);
+    else if (data) {
+      setPrivateNotes(existing => [data as PrivateNote, ...existing]);
+      setNoteDraft('');
+      if (soundEnabled) playUiSound('message');
+    }
+    setNoteBusy(false);
+  }
+
+  async function deletePrivateNote(noteId: string) {
+    if (!supabase || !session?.user.id) return;
+    const { error } = await supabase.from('private_notes').delete().eq('id', noteId).eq('user_id', session.user.id);
+    if (error) setNotice(error.message);
+    else setPrivateNotes(existing => existing.filter(note => note.id !== noteId));
+  }
+
   function openSavedMessage(saved: SavedMessage) {
     setChats(existing => existing.map(chat => chat.id === saved.message.conversation_id
       ? { ...chat, messages: [...chat.messages.filter(message => message.id !== saved.message_id), saved.message].sort((a,b) => a.created_at.localeCompare(b.created_at)) }
@@ -1105,6 +1168,13 @@ export default function App() {
     }
   }
 
+  function cancelRecording() {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      cancelRecordingRef.current = true;
+      mediaRecorderRef.current.stop();
+    }
+  }
+
   async function toggleRecording(kind: 'voice' | 'circle') {
     if (recordingKind) {
       if (recordingKind === kind && mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
@@ -1131,6 +1201,7 @@ export default function App() {
       recordChunksRef.current = [];
       recordStartedAtRef.current = Date.now();
       recorder.ondataavailable = event => { if (event.data.size) recordChunksRef.current.push(event.data); };
+      cancelRecordingRef.current = false;
       recorder.onstop = () => {
         const duration = Date.now() - recordStartedAtRef.current;
         const blob = new Blob(recordChunksRef.current, { type: recorder.mimeType || (kind === 'voice' ? 'audio/webm' : 'video/webm') });
@@ -1139,9 +1210,11 @@ export default function App() {
         setRecordingPreview(null); setRecordingKind(null);
         if (recordingTimerRef.current !== null) window.clearTimeout(recordingTimerRef.current);
         recordingTimerRef.current = null;
-        if (blob.size) void uploadAndSendMedia(blob, kind, kind === 'voice' ? 'voice-message.webm' : 'video-circle.webm', duration);
+        if (blob.size && !cancelRecordingRef.current) void uploadAndSendMedia(blob, kind, kind === 'voice' ? 'voice-message.webm' : 'video-circle.webm', duration);
+        else if (cancelRecordingRef.current) setNotice('Запись отменена.');
       };
       recorder.start(250);
+      setRecordingSeconds(0);
       setRecordingKind(kind);
       if (kind === 'circle') recordingTimerRef.current = window.setTimeout(() => {
         if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
@@ -1180,6 +1253,12 @@ export default function App() {
       void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: false } });
       typingTimeoutRef.current = null;
     }, 1800);
+  }
+
+  function appendEmoji(emoji: string) {
+    if (current?.kind === 'saved') setNoteDraft(value => value + emoji);
+    else setDraft(value => value + emoji);
+    setEmojiPickerOpen(false);
   }
 
   async function sendMessage(event?: React.FormEvent) {
@@ -1244,17 +1323,26 @@ export default function App() {
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
         <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button><UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/><div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? !showOnlineStatus ? 'Статус скрыт настройками' : showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
-        <div className="messages"><div className="date-pill">{current.kind === 'saved' ? 'ТВОЯ ЛИЧНАЯ БИБЛИОТЕКА' : 'ZENX MESSENGER'}</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
+        <div className="messages"><div className="date-pill">{current.kind === 'saved' ? 'ТВОЯ ЛИЧНАЯ БИБЛИОТЕКА' : 'ZENX MESSENGER'}</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
             {current.kind === 'saved' && (() => { const origin = chats.find(chat => chat.id === message.conversation_id); const saved = savedMessages.find(item => item.message_id === message.id); return <div className="saved-origin"><span>Сохранено из · {origin ? chatName(origin) : 'Недоступный чат'}</span><button type="button" onClick={() => saved && openSavedMessage(saved)}>Перейти к оригиналу <ArrowRight size={12}/></button></div>; })()}
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
             {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{(() => { const gift = parseGiftMessage(message.body); if (!gift) return <MediaMessage body={message.body}/>; const item = giftCatalog.find(entry => entry.code === gift.gift_code) ?? {code:gift.gift_code,title:gift.gift_title,emoji:'🎁',price:0}; return <div className="gift-message-card"><div className="gift-message-sheen"/><div className="gift-message-art"><Gift3D item={item} reducedMotion={reducedMotion}/></div><div className="gift-message-copy"><span className="gift-message-kicker">ZENX GIFT · ПОДАРОК</span><b>{gift.gift_title}</b>{gift.note && <p>{gift.note}</p>}</div><span className="gift-message-spark">✦</span></div>; })()}<div className="message-tools"><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button>{current.kind !== 'saved' && <button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>}{current.kind !== 'saved' && message.sender_id === session.user.id && !message.body.startsWith('ZENX_GIFT:') && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
             {current.kind !== 'saved' && <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>}
             {showTimestamps && <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>}
-          </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div>{current.kind === 'saved' ? <div className="saved-chat-hint"><BookmarkCheck size={18}/><div><b>Твій особистий чат</b><span>Зберігай повідомлення кнопкою закладки в будь-якій переписці. Вони з’являться тут і синхронізуються між пристроями.</span></div></div> : <div className="composer-wrap">
+          </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div>{current.kind === 'saved' ? <section className="private-notes-panel">
+          <div className="private-notes-heading"><div><span className="private-notes-kicker">ТВОЙ ЛИЧНЫЙ БЛОКНОТ</span><b>Мои заметки</b><small>Пиши сюда мысли, планы и сообщения самому себе. Видишь их только ты.</small></div><span className="private-notes-count">{privateNotes.length}</span></div>
+          <div className="private-notes-list">{privateNotes.map(note => <article className="private-note-card" key={note.id}><p>{note.body}</p><div><time>{new Date(note.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time><button type="button" onClick={() => void deletePrivateNote(note.id)} aria-label="Удалить заметку" title="Удалить заметку"><Trash2 size={14}/></button></div></article>)}{!privateNotes.length && <div className="private-notes-empty"><Pencil size={18}/><span>Пока заметок нет. Напиши сюда первое сообщение — оно останется только в твоём аккаунте.</span></div>}</div>
+          <form className="composer private-note-composer" onSubmit={sendPrivateNote}>
+            <div className="composer-emoji-wrap"><button type="button" className="compose-icon" onClick={() => setEmojiPickerOpen(value => !value)} aria-label="Открыть эмодзи" title="Эмодзи"><SmilePlus size={18}/></button>{emojiPickerOpen && <div className="composer-emoji-picker">{CHAT_EMOJIS.map(emoji => <button type="button" key={emoji} onClick={() => appendEmoji(emoji)}>{emoji}</button>)}</div>}</div>
+            <input value={noteDraft} onChange={event => setNoteDraft(event.target.value)} placeholder="Записать заметку…" maxLength={10000}/>
+            <button className="send" disabled={!noteDraft.trim() || noteBusy}>{noteBusy ? <LoaderCircle size={17} className="spin"/> : <Send size={17}/>}</button>
+          </form>
+          <div className="private-notes-security"><Lock size={12}/> Личные заметки · только твой аккаунт · синхронизация между устройствами</div>
+        </section> : <div className="composer-wrap">
           {recordingPreview && <video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview) element.srcObject = recordingPreview; }}/>}
-          {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запис голосового повідомлення…' : 'Запис відеокружка…'} <button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Завершити</button></div>}
+          {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запись голосового…' : 'Запись видеосообщения…'} <strong className="recording-clock">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}</strong><div className="recording-actions"><button type="button" className="recording-cancel" onClick={cancelRecording}>Отмена</button><button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Отправить</button></div></div>
           <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
-          {replyTarget && <div className="reply-composer"><Reply size={16}/><div><b>Ответ на сообщение</b><span>{chatPreview(replyTarget.body)}</span></div><button type="button" onClick={() => setReplyTarget(null)} aria-label="Отменить ответ"><X size={15}/></button></div>}<form className="composer" onSubmit={sendMessage}>
+          {replyTarget && <div className="reply-composer"><Reply size={16}/><div><b>Ответ на сообщение</b><span>{chatPreview(replyTarget.body)}</span></div><button type="button" onClick={() => setReplyTarget(null)} aria-label="Отменить ответ"><X size={15}/></button></div>}<form className="composer" onSubmit={sendMessage}><div className="composer-emoji-wrap"><button type="button" className="compose-icon" onClick={() => setEmojiPickerOpen(value => !value)} aria-label="Открыть эмодзи" title="Эмодзи"><SmilePlus size={18}/></button>{emojiPickerOpen && <div className="composer-emoji-picker">{CHAT_EMOJIS.map(emoji => <button type="button" key={emoji} onClick={() => appendEmoji(emoji)}>{emoji}</button>)}</div>}</div>
             <button type="button" className="compose-icon" disabled={uploadBusy || Boolean(recordingKind)} onClick={() => fileInputRef.current?.click()} aria-label="Прикріпити файл" title="Фото, відео або файл"><Paperclip size={18}/></button>
             <input value={draft} onChange={e => { setDraft(e.target.value); notifyTyping(e.target.value); }} onKeyDown={event => { if (enterToSend && event.key === 'Enter') { event.preventDefault(); void sendMessage(); } }} placeholder={uploadBusy ? 'Завантаження вкладення…' : 'Написати повідомлення…'} maxLength={10000}/>
             <button type="button" className={recordingKind === 'voice' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('voice')} aria-label="Голосове повідомлення" title="Голосове повідомлення">{recordingKind === 'voice' ? <StopCircle size={18}/> : <Mic size={18}/>}</button>
