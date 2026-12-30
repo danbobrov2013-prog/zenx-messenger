@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy } from 'lucide-react';
+import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
 import { useWebRTCCall } from './useWebRTCCall';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
-type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to_message_id?: number | null };
+type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to_message_id?: number | null; forwarded_from_name?: string | null };
 type MessageReaction = { id: number; message_id: number; conversation_id: string; user_id: string; emoji: string };
 const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','🎉','🥰','😍','😘','🤔','🙏','💯','😎','🥳','🤩','🙌','🫶','🤝','😡','😴','😭','🤣'];
 const CHAT_EMOJIS = ['😀','😃','😄','😁','😆','🥹','😂','🤣','😊','😍','🥰','😘','😎','🤔','🙄','😴','😭','😡','🥳','🤩','😮','👍','👎','👏','🙌','🙏','🤝','🫶','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🔥','✨','🎉','💯','🚀','🌷','☕','❄️','🤗'];
@@ -258,6 +258,8 @@ export default function App() {
   const [giftSearch, setGiftSearch] = useState('');
   const [giftSort, setGiftSort] = useState<'featured' | 'price-low' | 'price-high'>('featured');
   const [selectedGift, setSelectedGift] = useState<GiftItem | null>(null);
+  const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
+  const [forwardBusy, setForwardBusy] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingMessageBody, setEditingMessageBody] = useState('');
   const [messageActionBusy, setMessageActionBusy] = useState(false);
@@ -354,7 +356,7 @@ export default function App() {
     const { data: favoriteId, error: favoriteError } = await supabase.rpc('get_or_create_saved_conversation');
     if (favoriteError) setNotice(favoriteError.message);
     const { data, error } = await supabase.from('conversations')
-      .select('id,kind,title,created_at,conversation_members(user_id,profiles(id,username,display_name,avatar_url)),messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id)')
+      .select('id,kind,title,created_at,conversation_members(user_id,profiles(id,username,display_name,avatar_url)),messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name)')
       .order('created_at', { ascending: false });
     if (error) setNotice(error.message);
     else {
@@ -378,7 +380,7 @@ export default function App() {
     if (!supabase || !session?.user.id) { setSavedMessages([]); return; }
     let alive = true;
     supabase.from('saved_messages')
-      .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id)')
+      .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name)')
       .order('created_at', { ascending: false })
       .limit(200)
       .then(({ data, error }) => {
@@ -398,7 +400,7 @@ export default function App() {
     const channel = client.channel(`zenx-saved-messages-${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'saved_messages', filter: `user_id=eq.${userId}` }, async () => {
         const { data, error } = await client.from('saved_messages')
-          .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id)')
+          .select('id,message_id,created_at,messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name)')
           .order('created_at', { ascending: false }).limit(200);
         if (!error) setSavedMessages((data ?? []).filter((row: any) => row.messages).map((row: any) => ({
           id: row.id, message_id: row.message_id, created_at: row.created_at, message: row.messages as Message,
@@ -970,7 +972,7 @@ export default function App() {
     setSearchBusy(true);
     setSearchActive(true);
     const { data, error } = await supabase.from('messages')
-      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id')
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
       .ilike('body', `%${term}%`)
       .order('created_at', { ascending: false })
       .limit(100);
@@ -1118,7 +1120,7 @@ export default function App() {
     const { data, error } = await supabase.from('messages')
       .update({ body, edited_at: new Date().toISOString() })
       .eq('id', editingMessageId).eq('sender_id', session.user.id)
-      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name').single();
     if (error) setNotice(error.message);
     else {
       setChats(existing => existing.map(chat => ({ ...chat, messages: chat.messages.map(message => message.id === editingMessageId ? data as Message : message) })));
@@ -1285,7 +1287,7 @@ export default function App() {
     const media = { kind, path, name, mime, size: file.size, duration, ...(posterPath ? { poster_path: posterPath } : {}) };
     const { data, error } = await supabase.from('messages')
       .insert({ conversation_id: current.id, sender_id: session.user.id, body: MEDIA_PREFIX + JSON.stringify(media) })
-      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name').single();
     if (error) {
       await supabase.storage.from('chat-media').remove([path, ...(posterPath ? [posterPath] : [])]);
       setNotice(error.message);
@@ -1487,6 +1489,88 @@ export default function App() {
     setEmojiPickerOpen(false);
   }
 
+
+  async function forwardMessageToChat(target: Chat) {
+    const message = forwardingMessage;
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!message || !client || !userId || forwardBusy) return;
+    setForwardBusy(true);
+    const uploadedPaths: string[] = [];
+    try {
+      let body = message.body;
+      const media = parseMediaBody(message.body);
+      if (media) {
+        const source = await client.storage.from('chat-media').createSignedUrl(media.path, 600);
+        if (source.error || !source.data?.signedUrl) throw new Error('Исходное вложение недоступно.');
+        const response = await fetch(source.data.signedUrl);
+        if (!response.ok) throw new Error('Не удалось загрузить исходное вложение.');
+        const blob = await response.blob();
+        if (!blob.size || blob.size > 50 * 1024 * 1024) throw new Error('Размер вложения превышает 50 МБ.');
+
+        const uniqueId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const safeName = media.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100) || 'forwarded-media';
+        const destinationPath = `${target.id}/${userId}/${uniqueId}-${safeName}`;
+        const upload = await client.storage.from('chat-media').upload(destinationPath, blob, { contentType: media.mime, upsert: false });
+        if (upload.error) throw new Error(upload.error.message);
+        uploadedPaths.push(destinationPath);
+
+        const forwardedMedia: typeof media = { ...media, path: destinationPath, size: blob.size };
+        delete forwardedMedia.poster_path;
+        if (media.poster_path) {
+          const posterSource = await client.storage.from('chat-media').createSignedUrl(media.poster_path, 600);
+          if (!posterSource.error && posterSource.data?.signedUrl) {
+            const posterResponse = await fetch(posterSource.data.signedUrl);
+            if (posterResponse.ok) {
+              const posterBlob = await posterResponse.blob();
+              if (posterBlob.size > 0 && posterBlob.size <= 2 * 1024 * 1024) {
+                const posterPath = `${target.id}/${userId}/${uniqueId}-poster.jpg`;
+                const posterUpload = await client.storage.from('chat-media').upload(posterPath, posterBlob, { contentType: 'image/jpeg', upsert: false });
+                if (!posterUpload.error) {
+                  uploadedPaths.push(posterPath);
+                  forwardedMedia.poster_path = posterPath;
+                }
+              }
+            }
+          }
+        }
+        body = MEDIA_PREFIX + JSON.stringify(forwardedMedia);
+      }
+
+      const originalChat = chats.find(chat => chat.id === message.conversation_id);
+      const originalSender = originalChat?.members.find(member => member.id === message.sender_id);
+      const authorName = message.sender_id === userId
+        ? (profile?.display_name ?? 'Вы')
+        : (originalSender?.display_name ?? 'Участник');
+      const { data, error } = await client.from('messages')
+        .insert({
+          conversation_id: target.id,
+          sender_id: userId,
+          body,
+          forwarded_from_name: authorName,
+        })
+        .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
+        .single();
+      if (error) throw new Error(error.message);
+
+      setChats(existing => existing.map(chat => chat.id === target.id && !chat.messages.some(item => item.id === data.id)
+        ? { ...chat, messages: [...chat.messages, data as Message] }
+        : chat));
+      setForwardingMessage(null);
+      setActiveId(target.id);
+      setActiveTab('chats');
+      setMobileChat(true);
+      setNotice('Сообщение переслано.');
+    } catch (error) {
+      if (uploadedPaths.length) await client.storage.from('chat-media').remove(uploadedPaths);
+      setNotice(error instanceof Error ? error.message : 'Не удалось переслать сообщение.');
+    } finally {
+      setForwardBusy(false);
+    }
+  }
+
   async function sendMessage(event?: React.FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
@@ -1496,7 +1580,7 @@ export default function App() {
     localStorage.removeItem(draftKey);
     const { data, error } = await supabase.from('messages')
       .insert({ conversation_id: current.id, sender_id: session.user.id, body, reply_to_message_id: replyTarget?.id ?? null })
-      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
+      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name').single();
     if (error) { setDraft(body); localStorage.setItem(draftKey, body); setNotice(error.message); }
     else {
       setReplyTarget(null);
@@ -1552,8 +1636,9 @@ export default function App() {
       {current ? <>
         <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? !showOnlineStatus ? 'Статус скрыт настройками' : showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
         <div className="messages"><div className="date-pill">{current.kind === 'saved' ? 'ЛИЧНЫЙ ЧАТ · ТОЛЬКО ТЫ' : 'ZENX MESSENGER'}</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
+            {message.forwarded_from_name && <div className="forwarded-label"><Forward size={12}/><span>Переслано от <b>{message.forwarded_from_name}</b></span></div>}
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
-            {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{(() => { const gift = parseGiftMessage(message.body); if (!gift) return <MediaMessage body={message.body}/>; const item = giftCatalog.find(entry => entry.code === gift.gift_code) ?? {code:gift.gift_code,title:gift.gift_title,emoji:'🎁',price:0}; return <div className="gift-message-card"><div className="gift-message-sheen"/><div className="gift-message-art"><Gift3D item={item} reducedMotion={reducedMotion}/></div><div className="gift-message-copy"><span className="gift-message-kicker">ZENX GIFT · ПОДАРОК</span><b>{gift.gift_title}</b>{gift.note && <p>{gift.note}</p>}</div><span className="gift-message-spark">✦</span></div>; })()}<div className="message-tools"><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button><button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>{message.sender_id === session.user.id && !message.body.startsWith('ZENX_GIFT:') && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
+            {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{(() => { const gift = parseGiftMessage(message.body); if (!gift) return <MediaMessage body={message.body}/>; const item = giftCatalog.find(entry => entry.code === gift.gift_code) ?? {code:gift.gift_code,title:gift.gift_title,emoji:'🎁',price:0}; return <div className="gift-message-card"><div className="gift-message-sheen"/><div className="gift-message-art"><Gift3D item={item} reducedMotion={reducedMotion}/></div><div className="gift-message-copy"><span className="gift-message-kicker">ZENX GIFT · ПОДАРОК</span><b>{gift.gift_title}</b>{gift.note && <p>{gift.note}</p>}</div><span className="gift-message-spark">✦</span></div>; })()}<div className="message-tools"><button type="button" onClick={() => setForwardingMessage(message)} aria-label="Переслать" title="Переслать"><Forward size={13}/></button><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button><button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>{message.sender_id === session.user.id && !message.body.startsWith('ZENX_GIFT:') && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
             <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>
             {showTimestamps && <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>}
           </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
@@ -1615,6 +1700,7 @@ export default function App() {
     </nav>
     <AnimatePresence>{selectedGift && <motion.div className="modal-backdrop gift-detail-backdrop" onClick={() => setSelectedGift(null)} initial={{opacity:0,backdropFilter:'blur(0px)'}} animate={{opacity:1,backdropFilter:'blur(12px)'}} exit={{opacity:0,backdropFilter:'blur(0px)'}}><motion.section className="gift-detail-modal" onClick={e => e.stopPropagation()} initial={reducedMotion ? false : {opacity:0,y:35,scale:.86,rotateX:9}} animate={{opacity:1,y:0,scale:1,rotateX:0}} exit={{opacity:0,y:18,scale:.94}} transition={{type:'spring',stiffness:280,damping:24}}> <button className="icon-btn gift-detail-close" onClick={() => setSelectedGift(null)}><X size={18}/></button><div className="gift-detail-stage"><div className="gift-detail-aura"/><Gift3D item={selectedGift} reducedMotion={reducedMotion}/></div><div className="eyebrow">ZENX COLLECTIBLES</div><h2>{selectedGift.title}</h2><p>Колекційний 3D-подарунок для твоїх розмов.</p><div className="gift-detail-price"><span>Ціна</span><b>{selectedGift.price} ZENX Coins</b></div><button className="auth-submit" disabled={giftBusy || walletCoins === null || walletCoins < selectedGift.price} onClick={() => void buyGift(selectedGift)}>{giftBusy ? 'Обробляємо…' : walletCoins !== null && walletCoins < selectedGift.price ? 'Недостатньо монет' : 'Придбати подарунок'}</button></motion.section></motion.div>}</AnimatePresence>
     {showPeople && <div className="modal-backdrop" onClick={() => setShowPeople(false)}><section className="people-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX NETWORK</div><h2>Знайти людей</h2></div><button className="icon-btn" onClick={() => setShowPeople(false)}>×</button></header><div className="people-list">{people.map(person => <div className="person-row" key={person.id}><UserAvatar className="avatar" name={person.display_name} avatarUrl={person.avatar_url}/><div><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)} disabled={busy}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів.</div>}</div></section></div>}
+    {forwardingMessage && <div className="modal-backdrop forward-modal-backdrop" onClick={() => !forwardBusy && setForwardingMessage(null)}><section className="people-modal forward-modal" onClick={event => event.stopPropagation()}><header><div><div className="eyebrow">ZENX MESSENGER</div><h2>Переслать сообщение</h2></div><button type="button" className="icon-btn" onClick={() => setForwardingMessage(null)} disabled={forwardBusy}><X size={17}/></button></header><div className="forward-preview">{parseMediaBody(forwardingMessage.body) ? 'Вложение · ' + (parseMediaBody(forwardingMessage.body)?.name ?? 'файл') : forwardingMessage.body.slice(0, 180)}</div><div className="forward-target-list">{chats.filter(chat => chat.id !== forwardingMessage.conversation_id).map(chat => <button type="button" className="forward-target-row" key={chat.id} disabled={forwardBusy} onClick={() => void forwardMessageToChat(chat)}>{chat.kind === 'saved' ? <div className="avatar saved-avatar"><BookmarkCheck size={18}/></div> : <UserAvatar className="avatar" name={chatName(chat)} avatarUrl={chatAvatarUrl(chat)}/>}<span><b>{chatName(chat)}</b><small>{chat.kind === 'group' ? chat.members.length + ' участников' : chat.kind === 'saved' ? 'Личный чат' : 'Личный диалог'}</small></span>{forwardBusy ? <LoaderCircle size={16} className="spin"/> : <ChevronRight size={16}/>}</button>)}{!chats.some(chat => chat.id !== forwardingMessage.conversation_id) && <div className="empty-state">Нет других чатов для пересылки.</div>}</div></section></div>}
     {showCreateGroup && <div className="modal-backdrop group-modal-backdrop" onClick={() => !groupBusy && setShowCreateGroup(false)}><section className="people-modal group-create-modal" onClick={event => event.stopPropagation()}><header><div><div className="eyebrow">ZENX GROUPS</div><h2>Новая группа</h2></div><button type="button" className="icon-btn" onClick={() => setShowCreateGroup(false)} disabled={groupBusy}><X size={17}/></button></header><form onSubmit={createGroup}><label className="group-title-field"><span>Название группы</span><input value={groupTitle} onChange={event => setGroupTitle(event.target.value)} placeholder="Например, Команда" maxLength={60} minLength={2} required/></label><div className="group-member-heading"><b>Участники</b><span>{groupMemberIds.length} выбрано</span></div><div className="people-list group-member-list">{people.map(person => <label className={`group-member-option ${groupMemberIds.includes(person.id) ? 'selected' : ''}`} key={person.id}><input type="checkbox" checked={groupMemberIds.includes(person.id)} onChange={event => setGroupMemberIds(current => event.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))}/><UserAvatar className="avatar" name={person.display_name} avatarUrl={person.avatar_url}/><span className="group-member-copy"><b>{person.display_name}</b><small>@{person.username}</small></span><span className="group-member-check"><Check size={14}/></span></label>)}{!people.length && <div className="empty-state">Пока некого добавить. Сначала пригласи людей в ZENX.</div>}</div><button className="profile-save group-submit" type="submit" disabled={groupBusy || !groupTitle.trim() || groupMemberIds.length === 0}>{groupBusy ? 'Создаю группу…' : `Создать группу · ${groupMemberIds.length}`}</button></form></section></div>}
   </div>;
 }
