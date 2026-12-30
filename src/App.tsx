@@ -1467,43 +1467,51 @@ export default function App() {
   async function switchCircleCamera() {
     const oldStream = recordStreamRef.current;
     if (!oldStream || recordingKind === 'circle' || cameraBusy) return;
+
     setCameraBusy(true);
     setNotice('');
-    const nextFacing: 'user' | 'environment' = cameraFacing === 'user' ? 'environment' : 'user';
-    let temporaryVideoStream: MediaStream | null = null;
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const cameras = devices.filter(device => device.kind === 'videoinput');
-      const activeDeviceId = oldStream.getVideoTracks()[0]?.getSettings().deviceId;
-      const activeIndex = cameras.findIndex(device => device.deviceId === activeDeviceId);
-      const nextCamera = cameras.length > 1 ? cameras[(activeIndex < 0 ? 0 : activeIndex + 1) % cameras.length] : null;
+    const oldFacing = cameraFacing;
+    const nextFacing: 'user' | 'environment' = oldFacing === 'user' ? 'environment' : 'user';
+    const audioTracks = oldStream.getAudioTracks();
 
+    const cameraConstraints = (facing: 'user' | 'environment', exact = false): MediaStreamConstraints => ({
+      audio: false,
+      video: {
+        facingMode: exact ? { exact: facing } : { ideal: facing },
+        width: { ideal: 720, max: 960 },
+        height: { ideal: 720, max: 960 },
+        aspectRatio: { ideal: 1 },
+        frameRate: { ideal: 30, max: 30 },
+      },
+    });
+
+    const startFacingCamera = async (facing: 'user' | 'environment') => {
+      try {
+        return await navigator.mediaDevices.getUserMedia(cameraConstraints(facing, true));
+      } catch (exactError) {
+        console.warn('Exact facingMode unavailable; trying ideal facingMode.', exactError);
+        return navigator.mediaDevices.getUserMedia(cameraConstraints(facing, false));
+      }
+    };
+
+    oldStream.getVideoTracks().forEach(track => track.stop());
+    try {
       let newVideoStream: MediaStream;
       try {
-        newVideoStream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: nextCamera?.deviceId
-            ? {
-                deviceId: { exact: nextCamera.deviceId },
-                width: { ideal: 720, max: 960 },
-                height: { ideal: 720, max: 960 },
-                aspectRatio: { ideal: 1 },
-                frameRate: { ideal: 30, max: 30 },
-              }
-            : {
-                facingMode: { ideal: nextFacing },
-                width: { ideal: 720, max: 960 },
-                height: { ideal: 720, max: 960 },
-                aspectRatio: { ideal: 1 },
-                frameRate: { ideal: 30, max: 30 },
-              },
-        });
-      } catch (firstError) {
-        if (!nextCamera) throw firstError;
+        newVideoStream = await startFacingCamera(nextFacing);
+      } catch (facingError) {
+        console.warn('FacingMode camera switch failed; trying the next enumerated camera.', facingError);
+        const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
+        const activeDeviceId = oldStream.getVideoTracks()[0]?.getSettings().deviceId;
+        const activeIndex = cameras.findIndex(device => device.deviceId === activeDeviceId);
+        const nextCamera = cameras.length > 1
+          ? cameras[(activeIndex < 0 ? 0 : activeIndex + 1) % cameras.length]
+          : null;
+        if (!nextCamera?.deviceId) throw facingError;
         newVideoStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
-            facingMode: { ideal: nextFacing },
+            deviceId: { exact: nextCamera.deviceId },
             width: { ideal: 720, max: 960 },
             height: { ideal: 720, max: 960 },
             aspectRatio: { ideal: 1 },
@@ -1511,21 +1519,44 @@ export default function App() {
           },
         });
       }
-      temporaryVideoStream = newVideoStream;
-      const newTrack = newVideoStream.getVideoTracks()[0];
-      if (!newTrack) throw new Error('Не удалось переключить камеру.');
-      const nextStream = new MediaStream([...oldStream.getAudioTracks(), newTrack]);
-      oldStream.getVideoTracks().forEach(track => track.stop());
+
+      const nextTrack = newVideoStream.getVideoTracks()[0];
+      if (!nextTrack) {
+        newVideoStream.getTracks().forEach(track => track.stop());
+        throw new Error('Новая камера не вернула видеопоток.');
+      }
+      const actualFacing = nextTrack.getSettings().facingMode;
+      const nextStream = new MediaStream([...audioTracks, nextTrack]);
       recordStreamRef.current = nextStream;
-      temporaryVideoStream = null;
       setRecordingPreview(nextStream);
-      setCameraFacing(nextFacing);
+      setCameraFacing(actualFacing === 'environment' ? 'environment' : actualFacing === 'user' ? 'user' : nextFacing);
       setTorchEnabled(false);
       refreshTorchSupport(nextStream);
-    } catch (error) {
-      temporaryVideoStream?.getTracks().forEach(track => track.stop());
-      console.error('ZENX camera switch failed', error);
-      setNotice(error instanceof Error ? error.message : 'Не удалось переключить камеру на этом устройстве.');
+    } catch (switchError) {
+      console.error('ZENX camera switch failed; restoring previous camera.', switchError);
+      try {
+        const restoredVideoStream = await startFacingCamera(oldFacing);
+        const restoredTrack = restoredVideoStream.getVideoTracks()[0];
+        if (!restoredTrack) {
+          restoredVideoStream.getTracks().forEach(track => track.stop());
+          throw new Error('Не удалось восстановить прежнюю камеру.');
+        }
+        const restoredStream = new MediaStream([...audioTracks, restoredTrack]);
+        recordStreamRef.current = restoredStream;
+        setRecordingPreview(restoredStream);
+        setCameraFacing(oldFacing);
+        refreshTorchSupport(restoredStream);
+        setNotice('Не удалось переключить камеру. Вернул предыдущую.');
+      } catch (restoreError) {
+        console.error('ZENX camera restore failed.', restoreError);
+        audioTracks.forEach(track => track.stop());
+        recordStreamRef.current = null;
+        recordTargetConversationRef.current = null;
+        setRecordingPreview(null);
+        setTorchEnabled(false);
+        setTorchSupported(false);
+        setNotice('Не удалось переключить камеру и восстановить предыдущую. Закрой камеру и открой снова.');
+      }
     } finally {
       setCameraBusy(false);
     }
