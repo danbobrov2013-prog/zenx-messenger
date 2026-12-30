@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward } from 'lucide-react';
+import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward, RotateCcw, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
@@ -1267,17 +1267,17 @@ export default function App() {
     });
   }
 
-  async function uploadAndSendMedia(file: Blob, kind: 'image' | 'video' | 'file' | 'voice' | 'circle', name: string, duration = 0, posterBlob?: Blob | null) {
-    if (!supabase || !current || !session?.user.id) return;
-    if (file.size > 50 * 1024 * 1024) { setNotice('Файл завеликий. Максимальний розмір — 50 МБ.'); return; }
+  async function uploadAndSendMedia(file: Blob, kind: 'image' | 'video' | 'file' | 'voice' | 'circle', name: string, duration = 0, posterBlob?: Blob | null): Promise<boolean> {
+    if (!supabase || !current || !session?.user.id) return false;
+    if (file.size > 50 * 1024 * 1024) { setNotice('Файл завеликий. Максимальний розмір — 50 МБ.'); return false; }
     setUploadBusy(true); setNotice('');
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100) || 'attachment';
     const uniqueId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const path = `${current.id}/${session.user.id}/${uniqueId}-${safeName}`;
     const mime = attachmentMime(file, name);
-    if (!mime) { setNotice('Цей формат файлу не дозволено. Дозволені фото, відео, аудіо, PDF та поширені документи.'); setUploadBusy(false); return; }
+    if (!mime) { setNotice('Цей формат файлу не дозволено. Дозволені фото, відео, аудіо, PDF та поширені документи.'); setUploadBusy(false); return false; }
     const { error: uploadError } = await supabase.storage.from('chat-media').upload(path, file, { contentType: mime, upsert: false });
-    if (uploadError) { setNotice(uploadError.message); setUploadBusy(false); return; }
+    if (uploadError) { setNotice(uploadError.message); setUploadBusy(false); return false; }
     let posterPath: string | undefined;
     if (kind === 'circle' && posterBlob?.size) {
       const candidatePosterPath = `${current.id}/${session.user.id}/${uniqueId}-poster.jpg`;
@@ -1296,6 +1296,7 @@ export default function App() {
         ? { ...chat, messages: [...chat.messages, data as Message] } : chat));
     }
     setUploadBusy(false);
+    return !error;
   }
 
   async function handleFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
@@ -1341,11 +1342,13 @@ export default function App() {
     setNotice('Подготавливаем видеокружок…');
     try {
       const poster = await createVideoPoster(review.blob);
-      await uploadAndSendMedia(review.blob, 'circle', review.name, review.duration, poster);
-      setCircleReview(null);
-      setCircleReviewPlaying(false);
-      setCircleReviewMuted(true);
-      URL.revokeObjectURL(review.url);
+      const sent = await uploadAndSendMedia(review.blob, 'circle', review.name, review.duration, poster);
+      if (sent) {
+        setCircleReview(null);
+        setCircleReviewPlaying(false);
+        setCircleReviewMuted(true);
+        URL.revokeObjectURL(review.url);
+      }
     } catch (error) {
       console.error(error);
       setNotice('Не удалось подготовить видеокружок. Попробуй ещё раз.');
