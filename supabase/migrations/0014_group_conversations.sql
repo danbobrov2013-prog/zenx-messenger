@@ -61,5 +61,5 @@ begin
 end;
 $$;
 
-revoke all on function public.create_group_conversation(text, uuid[]) from public;
+revoke all on function public.create_group_conversation(text, uuid[]) from public, anon;
 grant execute on function public.create_group_conversation(text, uuid[]) to authenticated;
