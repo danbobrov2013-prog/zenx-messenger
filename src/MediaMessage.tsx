@@ -9,6 +9,7 @@ export type ZenxMedia = {
   mime: string;
   size: number;
   duration?: number;
+  poster_path?: string;
 };
 
 export const MEDIA_PREFIX = 'ZENX_MEDIA:';
@@ -23,7 +24,9 @@ export function parseMediaBody(body: string): ZenxMedia | null {
     const validName = typeof value?.name === 'string' && value.name.length > 0 && value.name.length <= 120;
     const validMime = typeof value?.mime === 'string' && value.mime.length > 0 && value.mime.length <= 120;
     const validDuration = value?.duration === undefined || (Number.isFinite(value.duration) && value.duration >= 0 && value.duration <= 360000);
-    return validPath && validSize && validName && validMime && validDuration && ['image', 'video', 'file', 'voice', 'circle'].includes(value.kind) ? value : null;
+    const posterParts = typeof value?.poster_path === 'string' ? value.poster_path.split('/') : [];
+    const validPoster = value?.poster_path === undefined || (posterParts.length === 3 && posterParts.every(part => part.length > 0 && part !== '.' && part !== '..') && posterParts[0] === parts[0] && posterParts[1] === parts[1]);
+    return validPath && validSize && validName && validMime && validDuration && validPoster && ['image', 'video', 'file', 'voice', 'circle'].includes(value.kind) ? value : null;
   } catch { return null; }
 }
 
@@ -34,7 +37,7 @@ const formatTime = (seconds = 0) => {
 };
 const WAVE = [7,12,18,10,23,15,8,19,26,13,9,22,16,28,12,18,8,23,14,19,10,25,15,8,20,13,24,11,17,7];
 
-function VideoCirclePlayer({ url, durationMs = 0 }: { url: string; durationMs?: number }) {
+function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poster?: string; durationMs?: number }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const manuallyPausedRef = useRef(false);
@@ -98,6 +101,7 @@ function VideoCirclePlayer({ url, durationMs = 0 }: { url: string; durationMs?: 
       muted={muted}
       loop
       preload="auto"
+      poster={poster || undefined}
       disablePictureInPicture
       controlsList="nodownload noplaybackrate"
       onPlay={() => setPlaying(true)}
@@ -167,12 +171,14 @@ function VoiceMessagePlayer({ url, durationMs = 0 }: { url: string; durationMs?:
 export function MediaMessage({ body }: { body: string }) {
   const media = parseMediaBody(body);
   const [url, setUrl] = useState('');
+  const [posterUrl, setPosterUrl] = useState('');
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
     let refreshTimer: number | null = null;
     setUrl('');
+    setPosterUrl('');
     setFailed(false);
     if (!media || !supabase) return;
     const refreshSignedUrl = async () => {
@@ -184,6 +190,10 @@ export function MediaMessage({ body }: { body: string }) {
       }
       setFailed(false);
       setUrl(data.signedUrl);
+      if (media.poster_path) {
+        const poster = await supabase.storage.from('chat-media').createSignedUrl(media.poster_path, 3600);
+        if (alive && !poster.error && poster.data?.signedUrl) setPosterUrl(poster.data.signedUrl);
+      }
       refreshTimer = window.setTimeout(() => { void refreshSignedUrl(); }, 50 * 60 * 1000);
     };
     void refreshSignedUrl();
@@ -191,14 +201,14 @@ export function MediaMessage({ body }: { body: string }) {
       alive = false;
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
     };
-  }, [media?.path]);
+  }, [media?.path, media?.poster_path]);
 
   if (!media) return <span>{body}</span>;
   if (failed) return <span className="media-error">Файл недоступен или удалён</span>;
   if (!url) return <span className="media-loading"><LoaderCircle size={14} className="spin"/> Загрузка…</span>;
 
   if (media.kind === 'image') return <a className="media-image-link" href={url} target="_blank" rel="noopener noreferrer"><img className="media-image" src={url} alt={media.name} loading="lazy"/></a>;
-  if (media.kind === 'circle') return <VideoCirclePlayer url={url} durationMs={media.duration}/>;
+  if (media.kind === 'circle') return <VideoCirclePlayer url={url} poster={posterUrl} durationMs={media.duration}/>;
   if (media.kind === 'video') return <video className="media-video" src={url} controls playsInline preload="metadata"/>;
   if (media.kind === 'voice') return <VoiceMessagePlayer url={url} durationMs={media.duration}/>;
   return <a className="media-file" href={url} target="_blank" rel="noreferrer" download={media.name}><span className="media-file-icon"><FileText size={19}/></span><span className="media-file-copy"><b>{media.name}</b><small>{formatSize(media.size)}</small></span><Download size={16}/></a>;
