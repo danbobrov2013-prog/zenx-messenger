@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward, RotateCcw, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward, RotateCcw, Pause, Play, Volume2, VolumeX, Zap } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
@@ -268,10 +268,16 @@ export default function App() {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [callSeconds, setCallSeconds] = useState(0);
   const [recordingPreview, setRecordingPreview] = useState<MediaStream | null>(null);
-  const [circleReview, setCircleReview] = useState<{ blob: Blob; url: string; duration: number; name: string } | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
+  const [cameraBusy, setCameraBusy] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchEnabled, setTorchEnabled] = useState(false);
+  const [circleReview, setCircleReview] = useState<{ blob: Blob; url: string; duration: number; name: string; conversationId: string } | null>(null);
   const [circleReviewPlaying, setCircleReviewPlaying] = useState(false);
   const [circleReviewMuted, setCircleReviewMuted] = useState(true);
   const circleReviewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const circleCameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const recordTargetConversationRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
@@ -1267,36 +1273,100 @@ export default function App() {
     });
   }
 
-  async function uploadAndSendMedia(file: Blob, kind: 'image' | 'video' | 'file' | 'voice' | 'circle', name: string, duration = 0, posterBlob?: Blob | null): Promise<boolean> {
-    if (!supabase || !current || !session?.user.id) return false;
-    if (file.size > 50 * 1024 * 1024) { setNotice('Файл завеликий. Максимальний розмір — 50 МБ.'); return false; }
-    setUploadBusy(true); setNotice('');
+  async function uploadAndSendMedia(
+    file: Blob,
+    kind: 'image' | 'video' | 'file' | 'voice' | 'circle',
+    name: string,
+    duration = 0,
+    posterBlob?: Blob | null,
+    targetConversationId?: string | null,
+  ): Promise<boolean> {
+    const client = supabase;
+    const userId = session?.user.id;
+    const conversationId = targetConversationId ?? current?.id ?? null;
+    if (!client || !userId || !conversationId) {
+      setNotice('Не выбран чат для отправки. Открой нужный диалог и попробуй ещё раз.');
+      return false;
+    }
+    if (!file.size || file.size > 50 * 1024 * 1024) {
+      setNotice('Файл пустой или превышает лимит 50 МБ.');
+      return false;
+    }
+
+    setUploadBusy(true);
+    setNotice('');
+    const uniqueId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100) || 'attachment';
-    const uniqueId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const path = `${current.id}/${session.user.id}/${uniqueId}-${safeName}`;
-    const mime = attachmentMime(file, name);
-    if (!mime) { setNotice('Цей формат файлу не дозволено. Дозволені фото, відео, аудіо, PDF та поширені документи.'); setUploadBusy(false); return false; }
-    const { error: uploadError } = await supabase.storage.from('chat-media').upload(path, file, { contentType: mime, upsert: false });
-    if (uploadError) { setNotice(uploadError.message); setUploadBusy(false); return false; }
-    let posterPath: string | undefined;
-    if (kind === 'circle' && posterBlob?.size) {
-      const candidatePosterPath = `${current.id}/${session.user.id}/${uniqueId}-poster.jpg`;
-      const { error: posterError } = await supabase.storage.from('chat-media').upload(candidatePosterPath, posterBlob, { contentType: 'image/jpeg', upsert: false });
-      if (!posterError) posterPath = candidatePosterPath;
+    const path = `${conversationId}/${userId}/${uniqueId}-${safeName}`;
+    const uploadedPaths: string[] = [];
+
+    try {
+      const mime = attachmentMime(file, name);
+      if (!mime) throw new Error('Формат вложения не поддерживается. Используй MP4, WebM, фото, аудио или документ.');
+      const { error: uploadError } = await client.storage.from('chat-media').upload(path, file, {
+        contentType: mime,
+        cacheControl: '3600',
+        upsert: false,
+      });
+      if (uploadError) throw new Error(`Не удалось загрузить файл: ${uploadError.message}`);
+      uploadedPaths.push(path);
+
+      let posterPath: string | undefined;
+      if (kind === 'circle' && posterBlob?.size && posterBlob.size <= 2 * 1024 * 1024) {
+        const candidatePosterPath = `${conversationId}/${userId}/${uniqueId}-poster.jpg`;
+        const { error: posterError } = await client.storage.from('chat-media').upload(candidatePosterPath, posterBlob, {
+          contentType: 'image/jpeg',
+          cacheControl: '3600',
+          upsert: false,
+        });
+        if (!posterError) {
+          posterPath = candidatePosterPath;
+          uploadedPaths.push(candidatePosterPath);
+        } else {
+          console.warn('Video poster upload failed; sending video without a poster.', posterError);
+        }
+      }
+
+      const media = {
+        kind,
+        path,
+        name: safeName,
+        mime,
+        size: file.size,
+        duration: Math.max(0, Math.round(duration)),
+        ...(posterPath ? { poster_path: posterPath } : {}),
+      };
+      const { data, error } = await client.from('messages')
+        .insert({
+          conversation_id: conversationId,
+          sender_id: userId,
+          body: MEDIA_PREFIX + JSON.stringify(media),
+        })
+        .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
+        .single();
+
+      if (error) throw new Error(`Файл загружен, но сообщение не сохранилось: ${error.message}`);
+
+      const targetLoaded = chats.some(chat => chat.id === conversationId);
+      setChats(existing => existing.map(chat => chat.id === conversationId && !chat.messages.some(message => message.id === data.id)
+        ? { ...chat, messages: [...chat.messages, data as Message] }
+        : chat));
+      if (!targetLoaded) void loadChats();
+      setNotice(kind === 'circle' ? 'Видеокружок отправлен.' : kind === 'voice' ? 'Голосовое отправлено.' : 'Вложение отправлено.');
+      return true;
+    } catch (error) {
+      console.error('ZENX media send failed', { kind, conversationId, name: safeName, size: file.size, error });
+      if (uploadedPaths.length) {
+        const { error: cleanupError } = await client.storage.from('chat-media').remove(uploadedPaths);
+        if (cleanupError) console.error('ZENX media cleanup failed', cleanupError);
+      }
+      setNotice(error instanceof Error ? error.message : 'Не удалось отправить вложение. Проверь соединение и попробуй снова.');
+      return false;
+    } finally {
+      setUploadBusy(false);
     }
-    const media = { kind, path, name, mime, size: file.size, duration, ...(posterPath ? { poster_path: posterPath } : {}) };
-    const { data, error } = await supabase.from('messages')
-      .insert({ conversation_id: current.id, sender_id: session.user.id, body: MEDIA_PREFIX + JSON.stringify(media) })
-      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name').single();
-    if (error) {
-      await supabase.storage.from('chat-media').remove([path, ...(posterPath ? [posterPath] : [])]);
-      setNotice(error.message);
-    } else {
-      setChats(existing => existing.map(chat => chat.id === current.id && !chat.messages.some(m => m.id === data.id)
-        ? { ...chat, messages: [...chat.messages, data as Message] } : chat));
-    }
-    setUploadBusy(false);
-    return !error;
   }
 
   async function handleFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
@@ -1306,6 +1376,175 @@ export default function App() {
       const mime = attachmentMime(file, file.name);
       const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'file';
       await uploadAndSendMedia(file, kind, file.name);
+    }
+  }
+
+  function refreshTorchSupport(stream: MediaStream | null) {
+    const track = stream?.getVideoTracks()[0];
+    let supported = false;
+    try {
+      const capabilities = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+      supported = Boolean(capabilities?.torch);
+    } catch {
+      supported = false;
+    }
+    setTorchSupported(supported);
+    if (!supported) setTorchEnabled(false);
+  }
+
+  useEffect(() => {
+    const video = circleCameraVideoRef.current;
+    if (!video || !recordingPreview) return;
+    video.srcObject = recordingPreview;
+    video.muted = true;
+    video.playsInline = true;
+    void video.play().catch(error => {
+      console.warn('Camera preview autoplay was blocked.', error);
+      setNotice('Нажми на предпросмотр, чтобы включить изображение камеры.');
+    });
+  }, [recordingPreview]);
+
+  async function openCircleCamera() {
+    const targetId = current?.id;
+    if (!supabase || !session?.user.id || !targetId) {
+      setNotice('Сначала открой чат, куда нужно отправить видеокружок.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setNotice('Запись видео не поддерживается этим браузером или WebView.');
+      return;
+    }
+    if (recordingPreview || recordingKind || cameraBusy) return;
+
+    setCameraBusy(true);
+    setNotice('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: {
+          facingMode: { ideal: 'user' },
+          width: { ideal: 720, max: 960 },
+          height: { ideal: 720, max: 960 },
+          aspectRatio: { ideal: 1 },
+          frameRate: { ideal: 30, max: 30 },
+        },
+      });
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error('Камера не вернула видеопоток.');
+      try {
+        await track.applyConstraints({
+          width: { ideal: 720 },
+          height: { ideal: 720 },
+          aspectRatio: { ideal: 1 },
+          frameRate: { ideal: 30, max: 30 },
+        });
+      } catch {
+        // Keep the best camera mode supported by this device.
+      }
+      recordTargetConversationRef.current = targetId;
+      recordStreamRef.current = stream;
+      setCameraFacing('user');
+      setTorchEnabled(false);
+      refreshTorchSupport(stream);
+      setRecordingPreview(stream);
+    } catch (error) {
+      console.error('ZENX camera preview failed', error);
+      recordStreamRef.current?.getTracks().forEach(track => track.stop());
+      recordStreamRef.current = null;
+      recordTargetConversationRef.current = null;
+      setRecordingPreview(null);
+      setNotice(error instanceof Error ? error.message : 'Не удалось открыть камеру. Проверь разрешение на камеру и микрофон.');
+    } finally {
+      setCameraBusy(false);
+    }
+  }
+
+  async function switchCircleCamera() {
+    const oldStream = recordStreamRef.current;
+    if (!oldStream || recordingKind === 'circle' || cameraBusy) return;
+    setCameraBusy(true);
+    setNotice('');
+    const nextFacing: 'user' | 'environment' = cameraFacing === 'user' ? 'environment' : 'user';
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter(device => device.kind === 'videoinput');
+      const activeDeviceId = oldStream.getVideoTracks()[0]?.getSettings().deviceId;
+      const activeIndex = cameras.findIndex(device => device.deviceId === activeDeviceId);
+      const nextCamera = cameras.length > 1 ? cameras[(activeIndex < 0 ? 0 : activeIndex + 1) % cameras.length] : null;
+
+      let newVideoStream: MediaStream;
+      try {
+        newVideoStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: nextCamera?.deviceId
+            ? {
+                deviceId: { exact: nextCamera.deviceId },
+                width: { ideal: 720, max: 960 },
+                height: { ideal: 720, max: 960 },
+                aspectRatio: { ideal: 1 },
+                frameRate: { ideal: 30, max: 30 },
+              }
+            : {
+                facingMode: { ideal: nextFacing },
+                width: { ideal: 720, max: 960 },
+                height: { ideal: 720, max: 960 },
+                aspectRatio: { ideal: 1 },
+                frameRate: { ideal: 30, max: 30 },
+              },
+        });
+      } catch (firstError) {
+        if (!nextCamera) throw firstError;
+        newVideoStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: nextFacing },
+            width: { ideal: 720, max: 960 },
+            height: { ideal: 720, max: 960 },
+            aspectRatio: { ideal: 1 },
+            frameRate: { ideal: 30, max: 30 },
+          },
+        });
+      }
+      const newTrack = newVideoStream.getVideoTracks()[0];
+      if (!newTrack) throw new Error('Не удалось переключить камеру.');
+      const nextStream = new MediaStream([...oldStream.getAudioTracks(), newTrack]);
+      oldStream.getVideoTracks().forEach(track => track.stop());
+      recordStreamRef.current = nextStream;
+      setRecordingPreview(nextStream);
+      setCameraFacing(nextFacing);
+      setTorchEnabled(false);
+      refreshTorchSupport(nextStream);
+    } catch (error) {
+      console.error('ZENX camera switch failed', error);
+      setNotice(error instanceof Error ? error.message : 'Не удалось переключить камеру на этом устройстве.');
+    } finally {
+      setCameraBusy(false);
+    }
+  }
+
+  async function toggleCircleTorch() {
+    const track = recordStreamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    let capabilities: (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+    try {
+      capabilities = track.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+    } catch {
+      capabilities = undefined;
+    }
+    if (!capabilities?.torch) {
+      setTorchSupported(false);
+      setNotice('Фонарик не поддерживается этой камерой. Попробуй заднюю камеру.');
+      return;
+    }
+    const next = !torchEnabled;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+      setTorchEnabled(next);
+    } catch (error) {
+      console.warn('Torch toggle failed', error);
+      setNotice('Не удалось переключить фонарик. Камера может не поддерживать эту функцию.');
     }
   }
 
@@ -1339,121 +1578,225 @@ export default function App() {
     const review = circleReview;
     if (!review || uploadBusy) return;
     setUploadBusy(true);
-    setNotice('Подготавливаем видеокружок…');
+    setNotice('Подготавливаю видеокружок…');
     try {
       const poster = await createVideoPoster(review.blob);
-      const sent = await uploadAndSendMedia(review.blob, 'circle', review.name, review.duration, poster);
+      const sent = await uploadAndSendMedia(
+        review.blob,
+        'circle',
+        review.name,
+        review.duration,
+        poster,
+        review.conversationId,
+      );
       if (sent) {
-        setCircleReview(null);
-        setCircleReviewPlaying(false);
-        setCircleReviewMuted(true);
-        URL.revokeObjectURL(review.url);
+        discardCircleReview();
+        recordTargetConversationRef.current = null;
       }
     } catch (error) {
-      console.error(error);
-      setNotice('Не удалось подготовить видеокружок. Попробуй ещё раз.');
+      console.error('ZENX circle preparation failed', error);
+      setNotice(error instanceof Error ? error.message : 'Не удалось подготовить видеокружок. Попробуй ещё раз.');
     } finally {
       setUploadBusy(false);
     }
+  }
+
+  function closeCircleCamera() {
+    if (recordingKind === 'circle' && mediaRecorderRef.current?.state === 'recording') {
+      cancelRecordingRef.current = true;
+      mediaRecorderRef.current.stop();
+      return;
+    }
+    recordStreamRef.current?.getTracks().forEach(track => track.stop());
+    recordStreamRef.current = null;
+    recordTargetConversationRef.current = null;
+    setRecordingPreview(null);
+    setTorchEnabled(false);
+    setTorchSupported(false);
   }
 
   function cancelRecording() {
     if (mediaRecorderRef.current?.state === 'recording') {
       cancelRecordingRef.current = true;
       mediaRecorderRef.current.stop();
-    }
-  }
-
-  async function toggleRecording(kind: 'voice' | 'circle') {
-    if (circleReview) { setNotice('Сначала отправь или перезапиши текущий видеокружок.'); return; }
-    if (recordingKind) {
-      if (recordingKind === kind && mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
-      else if (recordingKind !== kind) setNotice('Спочатку заверши поточний запис.');
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setNotice('Запис недоступний у цьому браузері або потрібен дозвіл на мікрофон/камеру.');
+    if (recordingPreview) closeCircleCamera();
+  }
+
+  function recorderOptions(kind: 'voice' | 'circle'): MediaRecorderOptions {
+    const mimeCandidates = kind === 'voice'
+      ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+      : ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/webm'];
+    const mimeType = typeof MediaRecorder.isTypeSupported === 'function'
+      ? mimeCandidates.find(type => MediaRecorder.isTypeSupported(type))
+      : undefined;
+    return {
+      ...(mimeType ? { mimeType } : {}),
+      ...(kind === 'circle'
+        ? { videoBitsPerSecond: 1_400_000, audioBitsPerSecond: 96_000 }
+        : { audioBitsPerSecond: 64_000 }),
+    };
+  }
+
+  function startCircleRecording() {
+    const stream = recordStreamRef.current;
+    const targetId = recordTargetConversationRef.current;
+    if (!stream || !targetId || !stream.getVideoTracks().length) {
+      setNotice('Камера закрылась. Открой предпросмотр ещё раз.');
+      closeCircleCamera();
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      setNotice('Запись видео не поддерживается этим устройством.');
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: kind === 'circle' ? { facingMode: { ideal: 'user' }, width: { ideal: 720, max: 960 }, height: { ideal: 720, max: 960 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 30, max: 30 } } : false,
-      });
-      recordStreamRef.current = stream;
-      if (kind === 'circle') {
-        const cameraTrack = stream.getVideoTracks()[0];
-        if (cameraTrack) {
-          try { await cameraTrack.applyConstraints({ aspectRatio: 1, width: { ideal: 720 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }); }
-          catch { /* The browser keeps the closest supported camera format. */ }
-        }
-      }
-      setRecordingPreview(kind === 'circle' ? stream : null);
-      const mimeCandidates = kind === 'voice'
-        ? ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']
-        : ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm'];
-      const mimeType = typeof MediaRecorder.isTypeSupported === 'function'
-        ? mimeCandidates.find(type => MediaRecorder.isTypeSupported(type))
-        : undefined;
-      const recorderOptions: MediaRecorderOptions = {
-        ...(mimeType ? { mimeType } : {}),
-        ...(kind === 'circle' ? { videoBitsPerSecond: 1_100_000, audioBitsPerSecond: 96_000 } : { audioBitsPerSecond: 64_000 }),
-      };
-      let recorder: MediaRecorder;
-      try {
-        recorder = new MediaRecorder(stream, recorderOptions);
-      } catch (recorderError) {
-        console.warn('Preferred recording format unavailable; using browser default.', recorderError);
-        recorder = new MediaRecorder(stream);
-      }
+      const recorder = new MediaRecorder(stream, recorderOptions('circle'));
       mediaRecorderRef.current = recorder;
       recordChunksRef.current = [];
       recordStartedAtRef.current = Date.now();
-      recorder.ondataavailable = event => { if (event.data.size) recordChunksRef.current.push(event.data); };
       cancelRecordingRef.current = false;
+      recorder.ondataavailable = event => {
+        if (event.data.size) recordChunksRef.current.push(event.data);
+      };
       recorder.onstop = () => {
         const duration = Date.now() - recordStartedAtRef.current;
-        const mediaType = recorder.mimeType || (kind === 'voice' ? 'audio/webm' : 'video/webm');
-        const blob = new Blob(recordChunksRef.current, { type: mediaType });
-        const extension = mediaType.includes('mp4') ? (kind === 'voice' ? 'm4a' : 'mp4') : mediaType.includes('ogg') ? 'ogg' : 'webm';
-        const recordingName = kind === 'voice' ? `voice-message.${extension}` : `video-circle.${extension}`;
+        const mime = recorder.mimeType || 'video/webm';
+        const blob = new Blob(recordChunksRef.current, { type: mime });
+        const extension = mime.toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+        const name = `video-circle.${extension}`;
         recordStreamRef.current?.getTracks().forEach(track => track.stop());
         recordStreamRef.current = null;
-        setRecordingPreview(null); setRecordingKind(null);
+        mediaRecorderRef.current = null;
+        setRecordingPreview(null);
+        setRecordingKind(null);
+        setTorchEnabled(false);
+        setTorchSupported(false);
         if (recordingTimerRef.current !== null) window.clearTimeout(recordingTimerRef.current);
         recordingTimerRef.current = null;
-        if (blob.size && !cancelRecordingRef.current && duration >= 500) {
-          if (kind === 'circle') {
-            const reviewUrl = URL.createObjectURL(blob);
-            setCircleReview({ blob, url: reviewUrl, duration, name: recordingName });
-            setCircleReviewMuted(true);
-            setNotice('Проверь видеокружок перед отправкой.');
-          } else {
-            void uploadAndSendMedia(blob, kind, recordingName, duration);
-          }
+        if (blob.size && !cancelRecordingRef.current && duration >= 600) {
+          setCircleReview({
+            blob,
+            url: URL.createObjectURL(blob),
+            duration,
+            name,
+            conversationId: targetId,
+          });
+          setCircleReviewMuted(true);
+          setNotice('Проверь видеокружок: можно отправить или перезаписать.');
+        } else if (cancelRecordingRef.current) {
+          setNotice('Запись отменена.');
+          recordTargetConversationRef.current = null;
+        } else {
+          setNotice('Запись слишком короткая или пустая. Попробуй ещё раз.');
+          recordTargetConversationRef.current = null;
         }
-        else if (cancelRecordingRef.current) setNotice('Запись отменена.');
-        else if (duration < 500) setNotice('Запись слишком короткая. Запиши хотя бы полсекунды.');
       };
-      recorder.start(500);
-      setRecordingSeconds(0);
-      setRecordingKind(kind);
       recorder.onerror = () => {
         cancelRecordingRef.current = true;
         setNotice('Запись прервалась. Попробуй ещё раз.');
         if (recorder.state === 'recording') recorder.stop();
       };
+      recorder.start(500);
+      setRecordingSeconds(0);
+      setRecordingKind('circle');
       recordingTimerRef.current = window.setTimeout(() => {
         if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
-      }, kind === 'circle' ? 60000 : 300000);
+      }, 60_000);
     } catch (error) {
-      console.error(error);
+      console.error('ZENX circle recorder failed', error);
+      setNotice(error instanceof Error ? error.message : 'Не удалось начать запись видео.');
+    }
+  }
+
+  async function toggleRecording(kind: 'voice' | 'circle') {
+    if (kind === 'circle') {
+      if (recordingKind === 'circle' && mediaRecorderRef.current?.state === 'recording') {
+        mediaRecorderRef.current.stop();
+        return;
+      }
+      if (circleReview) {
+        setNotice('Сначала отправь или перезапиши текущий видеокружок.');
+        return;
+      }
+      if (!recordingPreview) await openCircleCamera();
+      return;
+    }
+    if (circleReview) {
+      setNotice('Сначала отправь или перезапиши текущий видеокружок.');
+      return;
+    }
+    if (recordingKind) {
+      if (recordingKind === kind && mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+      else if (recordingKind !== kind) setNotice('Сначала заверши текущую запись.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setNotice('Запись недоступна в этом браузере или требуется разрешение на микрофон.');
+      return;
+    }
+    const targetId = current?.id;
+    if (!targetId) {
+      setNotice('Сначала открой чат, куда нужно отправить голосовое.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      recordStreamRef.current = stream;
+      recordTargetConversationRef.current = targetId;
+      const recorder = new MediaRecorder(stream, recorderOptions('voice'));
+      mediaRecorderRef.current = recorder;
+      recordChunksRef.current = [];
+      recordStartedAtRef.current = Date.now();
+      cancelRecordingRef.current = false;
+      recorder.ondataavailable = event => {
+        if (event.data.size) recordChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        const duration = Date.now() - recordStartedAtRef.current;
+        const mime = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(recordChunksRef.current, { type: mime });
+        const extension = mime.toLowerCase().includes('mp4') ? 'm4a' : mime.toLowerCase().includes('ogg') ? 'ogg' : 'webm';
+        const name = `voice-message.${extension}`;
+        recordStreamRef.current?.getTracks().forEach(track => track.stop());
+        recordStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        setRecordingKind(null);
+        if (recordingTimerRef.current !== null) window.clearTimeout(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+        const destinationId = recordTargetConversationRef.current ?? targetId;
+        recordTargetConversationRef.current = null;
+        if (blob.size && !cancelRecordingRef.current && duration >= 600) {
+          void uploadAndSendMedia(blob, 'voice', name, duration, null, destinationId);
+        } else if (cancelRecordingRef.current) {
+          setNotice('Запись отменена.');
+        } else {
+          setNotice('Голосовое получилось пустым. Попробуй ещё раз.');
+        }
+      };
+      recorder.onerror = () => {
+        cancelRecordingRef.current = true;
+        setNotice('Запись прервалась. Попробуй ещё раз.');
+        if (recorder.state === 'recording') recorder.stop();
+      };
+      recorder.start(500);
+      setRecordingSeconds(0);
+      setRecordingKind('voice');
+      recordingTimerRef.current = window.setTimeout(() => {
+        if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+      }, 300_000);
+    } catch (error) {
+      console.error('ZENX voice recorder failed', error);
       recordStreamRef.current?.getTracks().forEach(track => track.stop());
       recordStreamRef.current = null;
       mediaRecorderRef.current = null;
-      setRecordingPreview(null);
+      recordTargetConversationRef.current = null;
       setRecordingKind(null);
-      setNotice('Не вдалося запустити запис. Перевір дозволи камери/мікрофона та підтримку відеоформату.');
+      setNotice(error instanceof Error ? error.message : 'Не удалось получить доступ к микрофону.');
     }
   }
 
