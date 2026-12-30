@@ -1367,8 +1367,18 @@ export default function App() {
         recordingTimerRef.current = null;
         if (blob.size && !cancelRecordingRef.current && duration >= 500) {
           void (async () => {
-            const poster = kind === 'circle' ? await createVideoPoster(blob) : null;
-            await uploadAndSendMedia(blob, kind, recordingName, duration, poster);
+            if (kind === 'circle') {
+              setUploadBusy(true);
+              setNotice('Подготавливаем видеокружок…');
+            }
+            try {
+              const poster = kind === 'circle' ? await createVideoPoster(blob) : null;
+              await uploadAndSendMedia(blob, kind, recordingName, duration, poster);
+            } catch (error) {
+              console.error(error);
+              setUploadBusy(false);
+              setNotice('Не удалось подготовить видеокружок. Попробуй записать ещё раз.');
+            }
           })();
         }
         else if (cancelRecordingRef.current) setNotice('Запись отменена.');
