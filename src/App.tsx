@@ -1265,8 +1265,8 @@ export default function App() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: kind === 'circle' ? { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } } : false,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: kind === 'circle' ? { facingMode: { ideal: 'user' }, width: { ideal: 480, max: 720 }, height: { ideal: 480, max: 720 }, frameRate: { ideal: 24, max: 30 } } : false,
       });
       recordStreamRef.current = stream;
       setRecordingPreview(kind === 'circle' ? stream : null);
@@ -1282,19 +1282,23 @@ export default function App() {
       cancelRecordingRef.current = false;
       recorder.onstop = () => {
         const duration = Date.now() - recordStartedAtRef.current;
-        const blob = new Blob(recordChunksRef.current, { type: recorder.mimeType || (kind === 'voice' ? 'audio/webm' : 'video/webm') });
+        const mediaType = recorder.mimeType || (kind === 'voice' ? 'audio/webm' : 'video/webm');
+        const blob = new Blob(recordChunksRef.current, { type: mediaType });
+        const extension = mediaType.includes('mp4') ? (kind === 'voice' ? 'm4a' : 'mp4') : mediaType.includes('ogg') ? 'ogg' : 'webm';
+        const recordingName = kind === 'voice' ? `voice-message.${extension}` : `video-circle.${extension}`;
         recordStreamRef.current?.getTracks().forEach(track => track.stop());
         recordStreamRef.current = null;
         setRecordingPreview(null); setRecordingKind(null);
         if (recordingTimerRef.current !== null) window.clearTimeout(recordingTimerRef.current);
         recordingTimerRef.current = null;
-        if (blob.size && !cancelRecordingRef.current) void uploadAndSendMedia(blob, kind, kind === 'voice' ? 'voice-message.webm' : 'video-circle.webm', duration);
+        if (blob.size && !cancelRecordingRef.current && duration >= 500) void uploadAndSendMedia(blob, kind, recordingName, duration);
         else if (cancelRecordingRef.current) setNotice('Запись отменена.');
+        else if (duration < 500) setNotice('Запись слишком короткая. Запиши хотя бы полсекунды.');
       };
       recorder.start(250);
       setRecordingSeconds(0);
       setRecordingKind(kind);
-      if (kind === 'circle') recordingTimerRef.current = window.setTimeout(() => {
+      recordingTimerRef.current = window.setTimeout(() => {
         if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
       }, kind === 'circle' ? 60000 : 300000);
     } catch (error) {
@@ -1406,7 +1410,7 @@ export default function App() {
             <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>
             {showTimestamps && <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>}
           </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
-          {recordingPreview && <video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview) element.srcObject = recordingPreview; }}/>}
+          {recordingPreview && <div className="record-preview-stage"><video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview) element.srcObject = recordingPreview; }}/><span className="record-preview-live"><i/> REC</span><span className="record-preview-label">Видеокружок · до 60 секунд</span></div>}
           {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запись голосового…' : 'Запись видеосообщения…'} <strong className="recording-clock">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}</strong><div className="recording-actions"><button type="button" className="recording-cancel" onClick={cancelRecording}>Отмена</button><button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Отправить</button></div></div>}
           <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
           {replyTarget && <div className="reply-composer"><Reply size={16}/><div><b>Ответ на сообщение</b><span>{chatPreview(replyTarget.body)}</span></div><button type="button" onClick={() => setReplyTarget(null)} aria-label="Отменить ответ"><X size={15}/></button></div>}<form className="composer" onSubmit={sendMessage}><div className="composer-emoji-wrap"><button type="button" className="compose-icon" onClick={() => setEmojiPickerOpen(value => !value)} aria-label="Открыть эмодзи" title="Эмодзи"><SmilePlus size={18}/></button>{emojiPickerOpen && <div className="composer-emoji-picker">{CHAT_EMOJIS.map(emoji => <button type="button" key={emoji} onClick={() => appendEmoji(emoji)}>{emoji}</button>)}</div>}</div>
