@@ -949,3 +949,56 @@ body{background:#090b14;background-image:radial-gradient(ellipse at 12% 0%,#4737
  .group-member-list{max-height:42vh}
  .side-head-actions{gap:5px}
 }
+
+
+/* ZENX 1.6 — expressive chat, private notes and recording controls */
+.composer-emoji-wrap{position:relative;display:flex;flex:none;align-items:center}
+.composer-emoji-picker{position:absolute;z-index:60;left:0;bottom:calc(100% + 12px);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;width:min(292px,calc(100vw - 42px));max-height:228px;overflow:auto;padding:10px;border:1px solid #ffffff20;border-radius:18px;background:linear-gradient(150deg,#20263a,#111725);box-shadow:0 18px 48px #0009;backdrop-filter:blur(20px);animation:zenx-emoji-in .16s cubic-bezier(.2,.8,.2,1)}
+.composer-emoji-picker button{display:grid;place-items:center;min-width:0;height:34px;border:0;border-radius:10px;background:transparent;font-size:20px;cursor:pointer;transition:background .15s,transform .15s}
+.composer-emoji-picker button:hover{background:#8f7bff28;transform:scale(1.14)}
+@keyframes zenx-emoji-in{from{opacity:0;transform:translateY(7px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+.private-notes-panel{display:flex;flex-direction:column;gap:11px;padding:15px clamp(14px,3vw,34px) max(14px,env(safe-area-inset-bottom));border-top:1px solid var(--border,#30364a);background:linear-gradient(180deg,#111725f2,#0b101beF);max-height:42vh;min-height:180px}
+.private-notes-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.private-notes-heading>div{display:grid;gap:3px;min-width:0}
+.private-notes-kicker{font-size:8px;letter-spacing:1.3px;font-weight:800;color:#a99bff}
+.private-notes-heading b{font-size:14px;color:var(--text,#f5f5ff)}
+.private-notes-heading small{font-size:10px;color:var(--muted,#929bb2);line-height:1.4}
+.private-notes-count{display:grid;place-items:center;flex:none;min-width:30px;height:30px;padding:0 8px;border:1px solid #9a88ff35;border-radius:11px;background:#8c78ff15;color:#c4baff;font-size:11px;font-weight:800}
+.private-notes-list{display:flex;flex-direction:column;gap:7px;overflow:auto;min-height:0;max-height:160px;padding:1px 3px 3px 0}
+.private-note-card{display:grid;gap:8px;padding:10px 12px;border:1px solid #ffffff12;border-radius:13px;background:linear-gradient(135deg,#ffffff0a,#ffffff03);animation:zenx-note-in .2s ease both}
+.private-note-card p{margin:0;color:var(--text,#edf0ff);font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.private-note-card>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.private-note-card time{font-size:9px;color:var(--muted,#929bb2)}
+.private-note-card button{display:grid;place-items:center;width:27px;height:27px;border:1px solid #ffffff12;border-radius:8px;background:#ffffff07;color:#a9b1c7;cursor:pointer}
+.private-note-card button:hover{color:#ff9dab;border-color:#ff799044;background:#ff779012}
+.private-notes-empty{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px 13px;border:1px dashed #8e7aff45;border-radius:13px;color:#a99cff;background:#8e7aff08}
+.private-notes-empty span{font-size:10px;line-height:1.5;color:var(--muted,#929bb2)}
+.private-note-composer{flex:none;margin:0;padding:7px;border:1px solid #8b7aff38;border-radius:15px;background:#171d2b;box-shadow:0 7px 23px #0003}
+.private-note-composer input{min-width:0}
+.private-notes-security{display:flex;align-items:center;gap:6px;color:#7d89a2;font-size:9px;padding-left:3px}
+.recording-banner{flex-wrap:wrap}
+.recording-clock{font-variant-numeric:tabular-nums;letter-spacing:.7px}
+.recording-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
+.recording-banner .recording-actions button{margin:0}
+.recording-banner .recording-actions .recording-cancel{background:#ffffff12;color:#ffd2da}
+.message-line .bubble{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.message-line:hover .bubble{transform:translateY(-1px);box-shadow:0 11px 28px #0003}
+.message-reactions{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.reaction-picker{grid-template-columns:repeat(6,minmax(0,1fr));width:224px;padding:8px;border:1px solid #ffffff1c;border-radius:14px;background:#171d2b;box-shadow:0 14px 36px #0008}
+.reaction-picker button{height:30px;border-radius:8px;font-size:17px}
+.message-tools button{transition:transform .15s ease,background .15s ease,color .15s ease}
+.message-tools button:hover{transform:translateY(-2px) scale(1.08)}
+@keyframes zenx-note-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:650px){
+ .private-notes-panel{max-height:46vh;min-height:190px;padding:12px 12px max(12px,env(safe-area-inset-bottom))}
+ .private-notes-list{max-height:125px}
+ .private-notes-heading small{max-width:250px}
+ .composer-emoji-picker{left:-5px;grid-template-columns:repeat(7,minmax(0,1fr));width:min(272px,calc(100vw - 30px));max-height:205px}
+ .recording-banner{align-items:center}
+ .recording-actions{width:100%;justify-content:flex-end}
+}
+@media(prefers-reduced-motion:reduce){
+ .composer-emoji-picker,.private-note-card{animation:none!important}
+ .composer-emoji-picker button,.message-line .bubble,.message-tools button{transition:none!important}
+ .message-line:hover .bubble{transform:none}
+}
