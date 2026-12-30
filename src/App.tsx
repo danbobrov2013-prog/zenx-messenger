@@ -787,7 +787,9 @@ export default function App() {
     setReplyTarget(null);
     setReactionPickerFor(null);
     setEmojiPickerOpen(false);
-  }, [activeId]);
+    if (activeId && session?.user.id) setDraft(localStorage.getItem(`zenx-chat-draft:${session.user.id}:${activeId}`) ?? '');
+    else setDraft('');
+  }, [activeId, session?.user.id]);
 
   useEffect(() => {
     const client = supabase;
@@ -1332,13 +1334,13 @@ export default function App() {
       setRecordingPreview(kind === 'circle' ? stream : null);
       const mimeCandidates = kind === 'voice'
         ? ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']
-        : ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+        : ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm'];
       const mimeType = typeof MediaRecorder.isTypeSupported === 'function'
         ? mimeCandidates.find(type => MediaRecorder.isTypeSupported(type))
         : undefined;
       const recorderOptions: MediaRecorderOptions = {
         ...(mimeType ? { mimeType } : {}),
-        ...(kind === 'circle' ? { videoBitsPerSecond: 900_000, audioBitsPerSecond: 96_000 } : { audioBitsPerSecond: 64_000 }),
+        ...(kind === 'circle' ? { videoBitsPerSecond: 560_000, audioBitsPerSecond: 64_000 } : { audioBitsPerSecond: 64_000 }),
       };
       let recorder: MediaRecorder;
       try {
@@ -1372,15 +1374,25 @@ export default function App() {
         else if (cancelRecordingRef.current) setNotice('Запись отменена.');
         else if (duration < 500) setNotice('Запись слишком короткая. Запиши хотя бы полсекунды.');
       };
-      recorder.start(250);
+      recorder.start(500);
       setRecordingSeconds(0);
       setRecordingKind(kind);
+      recorder.onerror = () => {
+        cancelRecordingRef.current = true;
+        setNotice('Запись прервалась. Попробуй ещё раз.');
+        if (recorder.state === 'recording') recorder.stop();
+      };
       recordingTimerRef.current = window.setTimeout(() => {
         if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
       }, kind === 'circle' ? 60000 : 300000);
     } catch (error) {
       console.error(error);
-      setNotice('Не вдалося отримати доступ до камери або мікрофона. Перевір дозволи застосунку.');
+      recordStreamRef.current?.getTracks().forEach(track => track.stop());
+      recordStreamRef.current = null;
+      mediaRecorderRef.current = null;
+      setRecordingPreview(null);
+      setRecordingKind(null);
+      setNotice('Не вдалося запустити запис. Перевір дозволи камери/мікрофона та підтримку відеоформату.');
     }
   }
 
@@ -1423,11 +1435,13 @@ export default function App() {
     event?.preventDefault();
     const body = draft.trim();
     if (!body || !current || !supabase || !session?.user) return;
+    const draftKey = `zenx-chat-draft:${session.user.id}:${current.id}`;
     setDraft('');
+    localStorage.removeItem(draftKey);
     const { data, error } = await supabase.from('messages')
       .insert({ conversation_id: current.id, sender_id: session.user.id, body, reply_to_message_id: replyTarget?.id ?? null })
       .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id').single();
-    if (error) { setDraft(body); setNotice(error.message); }
+    if (error) { setDraft(body); localStorage.setItem(draftKey, body); setNotice(error.message); }
     else {
       setReplyTarget(null);
       setChats(existing => existing.map(chat => chat.id === current.id && !chat.messages.some(m => m.id === data.id)
@@ -1487,12 +1501,12 @@ export default function App() {
             <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>
             {showTimestamps && <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>}
           </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
-          {recordingPreview && <div className="record-preview-stage"><video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview) element.srcObject = recordingPreview; }}/><span className="record-preview-live"><i/> REC</span><span className="record-preview-label">Видеокружок · до 60 секунд</span></div>}
+          {recordingPreview && <div className="record-preview-stage"><video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview && element.srcObject !== recordingPreview) { element.srcObject = recordingPreview; void element.play().catch(() => undefined); } }}/><span className="record-preview-live"><i/> REC</span><span className="record-preview-label">Видеокружок · до 60 секунд</span></div>}
           {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запись голосового…' : 'Запись видеосообщения…'} <strong className="recording-clock">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}</strong><div className="recording-actions"><button type="button" className="recording-cancel" onClick={cancelRecording}>Отмена</button><button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Отправить</button></div></div>}
           <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
           {replyTarget && <div className="reply-composer"><Reply size={16}/><div><b>Ответ на сообщение</b><span>{chatPreview(replyTarget.body)}</span></div><button type="button" onClick={() => setReplyTarget(null)} aria-label="Отменить ответ"><X size={15}/></button></div>}<form className="composer" onSubmit={sendMessage}><div className="composer-emoji-wrap"><button type="button" className="compose-icon" onClick={() => setEmojiPickerOpen(value => !value)} aria-label="Открыть эмодзи" title="Эмодзи"><SmilePlus size={18}/></button>{emojiPickerOpen && <div className="composer-emoji-picker">{CHAT_EMOJIS.map(emoji => <button type="button" key={emoji} onClick={() => appendEmoji(emoji)}>{emoji}</button>)}</div>}</div>
             <button type="button" className="compose-icon" disabled={uploadBusy || Boolean(recordingKind)} onClick={() => fileInputRef.current?.click()} aria-label="Прикріпити файл" title="Фото, відео або файл"><Paperclip size={18}/></button>
-            <input value={draft} onChange={e => { setDraft(e.target.value); notifyTyping(e.target.value); }} onKeyDown={event => { if (enterToSend && event.key === 'Enter') { event.preventDefault(); void sendMessage(); } }} placeholder={uploadBusy ? 'Завантаження вкладення…' : 'Написати повідомлення…'} maxLength={10000}/>
+            <input value={draft} onChange={e => { const value = e.target.value; setDraft(value); if (current && session?.user.id) localStorage.setItem(`zenx-chat-draft:${session.user.id}:${current.id}`, value); notifyTyping(value); }} onKeyDown={event => { if (enterToSend && event.key === 'Enter') { event.preventDefault(); void sendMessage(); } }} placeholder={uploadBusy ? 'Завантаження вкладення…' : 'Написати повідомлення…'} maxLength={10000}/>
             <button type="button" className={recordingKind === 'voice' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('voice')} aria-label="Голосове повідомлення" title="Голосове повідомлення">{recordingKind === 'voice' ? <StopCircle size={18}/> : <Mic size={18}/>}</button>
             <button type="button" className={recordingKind === 'circle' ? 'compose-icon recording-active' : 'compose-icon'} disabled={uploadBusy} onClick={() => void toggleRecording('circle')} aria-label="Відеокружок" title="Відеокружок">{recordingKind === 'circle' ? <StopCircle size={18}/> : <Camera size={18}/>}</button>
             <button className="send" disabled={!draft.trim() || uploadBusy}><Send size={17}/></button>
