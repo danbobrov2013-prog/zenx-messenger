@@ -7,6 +7,7 @@ Dark, responsive messenger by ZENX Technologies. Built with React, TypeScript, V
 - Responsive dark messenger UI and local demo mode.
 - Android debug APK built by GitHub Actions.
 - Supabase backend foundation: Auth client configuration, database schema, row-level security and realtime publication setup.
+- Profile bio support with a 160-character database constraint.
 
 The app remains in local demo mode until a Supabase project is configured and the authentication/chat UI is connected. Do not present local demo messages as messages delivered to another user.
 
@@ -30,12 +31,12 @@ Fill `.env.local` with the Supabase Project URL and Publishable key from your pr
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Open **SQL Editor** and run `supabase/migrations/0001_initial_schema.sql`.
+2. Open **SQL Editor** and run the files in `supabase/migrations/` in filename order (currently `0001_initial_schema.sql`, then `0002_profile_bio.sql`).
 3. Copy the Project URL and **publishable** key into `.env.local`.
 4. For Android APK builds, add GitHub Actions repository variables named `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, then expose them to the `npm run build` step in the workflow.
 5. Never put a Supabase `service_role` or secret key in the Android app, frontend source, or GitHub Actions variables used by Vite.
 
-The migration creates profiles, direct conversations, memberships and messages. Row Level Security restricts conversations and messages to their members. Direct conversations are created through the `create_direct_conversation` RPC. Messages and membership changes are enabled for Supabase Realtime.
+The migrations create profiles, direct conversations, memberships and messages. Row Level Security restricts conversations and messages to their members. Direct conversations are created through the `create_direct_conversation` RPC. Messages and membership changes are enabled for Supabase Realtime.
 
 ## Build Android APK
 
