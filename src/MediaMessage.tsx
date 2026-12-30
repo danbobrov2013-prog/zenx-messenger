@@ -36,29 +36,72 @@ const WAVE = [7,12,18,10,23,15,8,19,26,13,9,22,16,28,12,18,8,23,14,19,10,25,15,8
 
 function VideoCirclePlayer({ url, durationMs = 0 }: { url: string; durationMs?: number }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const manuallyPausedRef = useRef(false);
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationMs / 1000);
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = true;
+    void video.play().catch(() => setPlaying(false));
+
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      const entry = entries[0];
+      if (!entry) return;
+      if (entry.isIntersecting && !manuallyPausedRef.current) {
+        void video.play().catch(() => setPlaying(false));
+      } else {
+        video.pause();
+      }
+    }, { threshold: 0.35 });
+    observer.observe(containerRef.current ?? video);
+    return () => observer.disconnect();
+  }, [url]);
+
   const togglePlayback = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) void video.play().catch(() => setPlaying(false));
-    else video.pause();
+    if (video.paused) {
+      manuallyPausedRef.current = false;
+      void video.play().catch(() => setPlaying(false));
+    } else {
+      manuallyPausedRef.current = true;
+      video.pause();
+    }
   };
 
-  return <div className="video-circle-player" style={{ '--circle-progress': progress + '%' } as React.CSSProperties}>
+  const toggleMuted = () => {
+    const video = videoRef.current;
+    const next = !muted;
+    setMuted(next);
+    if (video) {
+      video.muted = next;
+      if (!next && video.paused) {
+        manuallyPausedRef.current = false;
+        void video.play().catch(() => setPlaying(false));
+      }
+    }
+  };
+
+  return <div ref={containerRef} className={`video-circle-player ${playing ? 'is-playing' : 'is-paused'}`} style={{ '--circle-progress': progress + '%' } as React.CSSProperties}>
     <video
       ref={videoRef}
       src={url}
       playsInline
-      preload="metadata"
+      autoPlay
       muted={muted}
+      loop
+      preload="auto"
+      disablePictureInPicture
+      controlsList="nodownload noplaybackrate"
       onPlay={() => setPlaying(true)}
       onPause={() => setPlaying(false)}
-      onEnded={() => { setPlaying(false); setCurrentTime(0); }}
       onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
       onLoadedMetadata={event => {
         const actual = event.currentTarget.duration;
@@ -68,12 +111,12 @@ function VideoCirclePlayer({ url, durationMs = 0 }: { url: string; durationMs?: 
       aria-label="Видеокружок"
     />
     <button type="button" className="video-circle-play" onClick={togglePlayback} aria-label={playing ? 'Пауза' : 'Воспроизвести видеокружок'}>
-      {playing ? <Pause size={21} fill="currentColor"/> : <Play size={22} fill="currentColor"/>}
+      {playing ? <Pause size={17} fill="currentColor"/> : <Play size={19} fill="currentColor"/>}
     </button>
-    <button type="button" className="video-circle-volume" onClick={() => setMuted(value => !value)} aria-label={muted ? 'Включить звук' : 'Выключить звук'}>
-      {muted ? <VolumeX size={14}/> : <Volume2 size={14}/>}
+    <button type="button" className="video-circle-volume" onClick={toggleMuted} aria-label={muted ? 'Включить звук' : 'Выключить звук'}>
+      {muted ? <VolumeX size={13}/> : <Volume2 size={13}/>}
     </button>
-    <span className="video-circle-duration">{formatTime(playing ? duration : durationMs ? durationMs / 1000 : duration)}</span>
+    <span className="video-circle-duration">{formatTime(currentTime)} / {formatTime(duration || durationMs / 1000)}</span>
   </div>;
 }
 
@@ -128,16 +171,26 @@ export function MediaMessage({ body }: { body: string }) {
 
   useEffect(() => {
     let alive = true;
+    let refreshTimer: number | null = null;
     setUrl('');
     setFailed(false);
     if (!media || !supabase) return;
-    supabase.storage.from('chat-media').createSignedUrl(media.path, 3600)
-      .then(({ data, error }) => {
-        if (!alive) return;
-        if (error || !data?.signedUrl) setFailed(true);
-        else setUrl(data.signedUrl);
-      });
-    return () => { alive = false; };
+    const refreshSignedUrl = async () => {
+      const { data, error } = await supabase.storage.from('chat-media').createSignedUrl(media.path, 3600);
+      if (!alive) return;
+      if (error || !data?.signedUrl) {
+        setFailed(true);
+        return;
+      }
+      setFailed(false);
+      setUrl(data.signedUrl);
+      refreshTimer = window.setTimeout(() => { void refreshSignedUrl(); }, 50 * 60 * 1000);
+    };
+    void refreshSignedUrl();
+    return () => {
+      alive = false;
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+    };
   }, [media?.path]);
 
   if (!media) return <span>{body}</span>;
