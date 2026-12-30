@@ -1268,3 +1268,141 @@ body{background:#090b14;background-image:radial-gradient(ellipse at 12% 0%,#4737
   .recent-call-row time{font-size:11px;color:#8f8f96}
   .recent-calls-empty{padding:17px 10px;border-radius:15px;background:#171719;color:#87878e;font-size:12px;text-align:center}
 }
+
+
+/* ZENX 2.3 — compact Telegram-like chat and polished media bubbles */
+.messages{gap:7px;padding-top:18px;padding-bottom:18px}
+.message-line{align-items:flex-end}
+.bubble{
+  max-width:min(74%,520px);padding:8px 11px 6px;border-radius:15px 15px 15px 5px;
+  font-size:13px;line-height:1.43;box-shadow:none;
+}
+.mine .bubble{border-radius:15px 15px 5px 15px}
+.msg-time{font-size:9px;margin-top:3px}
+.message-tools{gap:3px;margin-top:4px}
+.message-tools button{width:23px;height:21px;border-radius:7px}
+.message-tools button svg{width:12px;height:12px}
+.message-reactions{gap:4px;margin-top:4px}
+.reaction-chip,.reaction-add{min-height:23px;padding:2px 7px}
+.reply-preview{margin-bottom:5px}
+.reply-composer{padding:8px 10px;border-radius:12px}
+.composer{transition:border-color .18s ease,box-shadow .18s ease}
+.composer:focus-within{border-color:#6789e866;box-shadow:0 0 0 3px #6789e812}
+.send{transition:transform .16s ease,filter .16s ease,opacity .16s ease}
+.send:not(:disabled):active{transform:scale(.92)}
+.compose-icon{transition:transform .16s ease,color .16s ease,background .16s ease}
+.compose-icon:active{transform:scale(.88)}
+.chat-row,.contact-card,.recent-call-row{transition:background .16s ease,transform .16s ease}
+.chat-row:active{transform:scale(.992)}
+.video-circle-player{
+  --circle-progress:0%;
+  position:relative;isolation:isolate;display:block;flex:none;
+  width:176px;height:176px;aspect-ratio:1;margin:3px 0 2px;padding:4px;
+  overflow:hidden;border-radius:50%;
+  background:conic-gradient(#7d9bff var(--circle-progress),#ffffff27 0);
+  box-shadow:0 4px 15px #0005,0 0 0 1px #ffffff15;
+  transition:transform .2s ease,box-shadow .2s ease;
+}
+.video-circle-player:active{transform:scale(.985)}
+.video-circle-player video{
+  position:absolute;inset:4px;z-index:0;display:block;
+  width:calc(100% - 8px);height:calc(100% - 8px);
+  border:0;border-radius:50%;background:#090a0d;object-fit:cover;
+}
+.video-circle-play{
+  position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);
+  display:grid;place-items:center;width:43px;height:43px;padding:0;
+  border:1px solid #ffffff36;border-radius:50%;background:#101116a8;
+  color:#fff;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  box-shadow:0 3px 14px #0006;cursor:pointer;
+  transition:transform .16s ease,background .16s ease;
+}
+.video-circle-play:active{transform:translate(-50%,-50%) scale(.9)}
+.video-circle-volume{
+  position:absolute;z-index:3;right:12px;top:12px;
+  display:grid;place-items:center;width:28px;height:28px;padding:0;
+  border:1px solid #ffffff2d;border-radius:50%;background:#0d0e13a8;
+  color:#fff;backdrop-filter:blur(8px);cursor:pointer;
+}
+.video-circle-duration{
+  position:absolute;z-index:3;left:50%;bottom:12px;transform:translateX(-50%);
+  padding:3px 8px;border:1px solid #ffffff20;border-radius:10px;
+  background:#090a0dbd;color:#fff;font-size:10px;font-variant-numeric:tabular-nums;
+  line-height:1.2;backdrop-filter:blur(8px);
+}
+.voice-message{
+  display:flex;align-items:center;gap:9px;width:min(260px,68vw);min-width:min(210px,62vw);
+}
+.voice-message audio{display:none}
+.voice-play{
+  width:36px;height:36px;display:grid;place-items:center;flex:none;
+  padding:0;border:0;border-radius:50%;background:#6387ef;color:#fff;
+  cursor:pointer;transition:transform .15s ease,filter .15s ease;
+}
+.voice-play:active{transform:scale(.91)}
+.voice-content{display:grid;gap:3px;min-width:0;flex:1}
+.voice-wave{height:30px;display:flex;align-items:center;justify-content:space-between;gap:2px;overflow:hidden}
+.voice-wave i{display:block;flex:1;min-width:2px;max-width:4px;border-radius:5px;background:#a8b0c3;opacity:.75;transition:background .12s ease,opacity .12s ease}
+.voice-wave i.played{background:#82a2ff;opacity:1}
+.voice-seek{
+  width:100%;height:3px;margin:0;display:block;appearance:none;
+  border:0;border-radius:5px;background:#ffffff2e;outline:0;cursor:pointer;
+}
+.voice-seek::-webkit-slider-thumb{appearance:none;width:8px;height:8px;border:0;border-radius:50%;background:#91aaff;box-shadow:0 0 0 2px #91aaff24}
+.voice-seek::-moz-range-thumb{width:8px;height:8px;border:0;border-radius:50%;background:#91aaff}
+.voice-time-row{display:flex;justify-content:space-between;gap:8px;color:#aeb6c8;font-size:9px;font-variant-numeric:tabular-nums}
+.record-preview-stage{position:relative;width:fit-content;margin:0 auto 12px;padding:4px;border-radius:50%;background:conic-gradient(from 0deg,#ff647f,#ffb86b,#ff647f);box-shadow:0 0 0 5px #ff647f16,0 8px 24px #0005}
+.record-preview{display:block;width:112px;height:112px;margin:0;border:2px solid #12151c;border-radius:50%;object-fit:cover;background:#08090d}
+.record-preview-live{position:absolute;top:7px;right:7px;display:flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid #ffffff25;border-radius:10px;background:#101116c9;color:#fff;font-size:8px;font-weight:800;letter-spacing:.5px}
+.record-preview-live i{width:6px;height:6px;border-radius:50%;background:#ff607d;box-shadow:0 0 8px #ff607d;animation:record-pulse 1s ease infinite}
+.record-preview-label{display:block;margin:7px 0 1px;color:#d9d9e2;font-size:10px;text-align:center}
+.recording-banner{gap:8px;padding:9px 11px;border-radius:12px}
+.recording-clock{min-width:42px;color:#fff;font-size:12px;font-variant-numeric:tabular-nums}
+.recording-actions{gap:5px}
+.recording-banner .recording-actions button{min-height:30px;padding:6px 9px;font-size:10px}
+@keyframes zenx-message-arrive{from{opacity:0;transform:translateY(7px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes zenx-chat-arrive{from{opacity:0;transform:translateX(7px)}to{opacity:1;transform:translateX(0)}}
+.conversation.show-mobile{animation:zenx-chat-arrive .18s ease-out both}
+.message-line .bubble{animation:zenx-message-arrive .18s ease-out both}
+.video-circle-player,.voice-message,.media-image-link,.media-video{animation:zenx-message-arrive .2s ease-out both}
+@media(max-width:650px){
+  .messages{padding:12px 10px 14px;gap:6px}
+  .date-pill{margin:2px auto 9px;padding:5px 10px;font-size:9px}
+  .message-line{margin:0}
+  .bubble{
+    max-width:82%;padding:7px 10px 5px;border-radius:14px 14px 14px 4px;
+    font-size:14px;line-height:1.38;letter-spacing:0;
+  }
+  .mine .bubble{border-radius:14px 14px 4px 14px;background:#315db7}
+  .msg-time{font-size:9px;margin-top:3px}
+  .message-tools{gap:2px;margin-top:3px;opacity:.65}
+  .message-tools button{width:21px;height:19px}
+  .message-reactions{gap:3px;margin-top:3px}
+  .reaction-chip,.reaction-add{min-height:21px;padding:1px 6px;font-size:10px}
+  .video-circle-player{width:164px;height:164px;margin:2px 0}
+  .video-circle-play{width:39px;height:39px}
+  .video-circle-volume{right:11px;top:11px;width:26px;height:26px}
+  .video-circle-duration{bottom:10px;font-size:9px}
+  .voice-message{width:min(238px,66vw);min-width:min(198px,60vw);gap:8px}
+  .voice-play{width:33px;height:33px}
+  .voice-wave{height:27px;gap:1px}
+  .voice-wave i{max-width:3px}
+  .voice-time-row{font-size:8px}
+  .record-preview-stage{margin-bottom:8px}
+  .record-preview{width:104px;height:104px}
+  .recording-banner{font-size:10px;padding:8px 9px}
+  .recording-actions{width:auto;margin-left:auto}
+  .recording-banner .recording-actions button{min-height:28px;padding:5px 8px}
+  .recording-clock{font-size:11px}
+  .composer{min-height:49px;padding:4px 6px;gap:4px}
+  .composer input{font-size:14px}
+  .composer-emoji-wrap .compose-icon,.composer>.compose-icon{width:31px;height:34px}
+  .send{width:36px;height:36px}
+  .chat-header{height:64px;min-height:64px}
+  .chat-header .person b{font-size:14px}
+  .chat-header .person span{font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .conversation.show-mobile,.message-line .bubble,.video-circle-player,.voice-message,.media-image-link,.media-video{animation:none!important}
+  .video-circle-player,.voice-play,.video-circle-play,.composer,.send,.compose-icon{transition:none!important}
+}
