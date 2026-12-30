@@ -1452,3 +1452,41 @@ body{background:#090b14;background-image:radial-gradient(ellipse at 12% 0%,#4737
  .forward-preview{margin:10px 0;padding:9px 10px;font-size:10px}
  .forward-target-row{min-height:58px}
 }
+
+
+/* ZENX video-circle review flow */
+.circle-review-panel{
+  display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px 14px;
+  margin:0 0 10px;padding:12px;border:1px solid #7895ee45;border-radius:17px;
+  background:linear-gradient(145deg,#202b44,#171d2b);
+  box-shadow:0 8px 24px #0003;animation:zenx-message-arrive .18s ease both;
+}
+.circle-review-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;color:#f1f3fa;font-size:12px;font-weight:750}
+.circle-review-heading small{color:#aebce4;font-size:10px;font-variant-numeric:tabular-nums}
+.circle-review-stage{
+  position:relative;width:112px;height:112px;overflow:hidden;justify-self:center;
+  border:3px solid #88a2ff;border-radius:50%;background:#07090e;
+  box-shadow:0 0 0 5px #819bff18,0 8px 20px #0005;
+}
+.circle-review-video{width:100%;height:100%;display:block;object-fit:cover;object-position:center;background:#07090e}
+.circle-review-play,.circle-review-volume{
+  position:absolute;display:grid;place-items:center;padding:0;border:1px solid #ffffff38;
+  border-radius:50%;color:#fff;background:#10131bbd;backdrop-filter:blur(9px);cursor:pointer;
+}
+.circle-review-play{width:35px;height:35px;left:50%;top:50%;transform:translate(-50%,-50%)}
+.circle-review-volume{width:25px;height:25px;right:6px;top:6px}
+.circle-review-actions{display:flex;flex-direction:column;gap:7px;min-width:112px}
+.circle-review-actions button{min-height:36px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 11px;border:0;border-radius:11px;color:#fff;font:inherit;font-size:11px;font-weight:750;cursor:pointer}
+.circle-review-retake{background:#ffffff13}
+.circle-review-send{background:linear-gradient(135deg,#6288f3,#3f68d2);box-shadow:0 5px 16px #4b75df45}
+.circle-review-actions button:disabled{opacity:.5;cursor:default}
+.video-circle-error{line-height:1.4}
+@media(max-width:650px){
+ .circle-review-panel{grid-template-columns:96px 1fr;gap:8px 11px;margin-bottom:8px;padding:10px;border-radius:15px}
+ .circle-review-heading{grid-column:1/-1;font-size:11px}
+ .circle-review-stage{width:96px;height:96px;border-width:2px}
+ .circle-review-play{width:31px;height:31px}
+ .circle-review-actions{min-width:0;gap:6px}
+ .circle-review-actions button{min-height:34px;font-size:10px;padding:0 8px}
+}
+@media(prefers-reduced-motion:reduce){.circle-review-panel{animation:none!important}}
