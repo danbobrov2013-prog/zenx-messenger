@@ -1471,7 +1471,6 @@ export default function App() {
     setNotice('');
     const nextFacing: 'user' | 'environment' = cameraFacing === 'user' ? 'environment' : 'user';
     let temporaryVideoStream: MediaStream | null = null;
-    let temporaryVideoStream: MediaStream | null = null;
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const cameras = devices.filter(device => device.kind === 'videoinput');
