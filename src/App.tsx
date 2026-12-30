@@ -527,7 +527,7 @@ export default function App() {
   }
 
   async function copyZenxId() {
-    const value = profile?.username ? `@\${profile.username}` : '';
+    const value = profile?.username ? `@${profile.username}` : '';
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
