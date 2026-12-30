@@ -1266,15 +1266,34 @@ export default function App() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: kind === 'circle' ? { facingMode: { ideal: 'user' }, width: { ideal: 480, max: 720 }, height: { ideal: 480, max: 720 }, frameRate: { ideal: 24, max: 30 } } : false,
+        video: kind === 'circle' ? { facingMode: { ideal: 'user' }, width: { ideal: 640, max: 720 }, height: { ideal: 640, max: 720 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 24, max: 30 } } : false,
       });
       recordStreamRef.current = stream;
+      if (kind === 'circle') {
+        const cameraTrack = stream.getVideoTracks()[0];
+        if (cameraTrack) {
+          try { await cameraTrack.applyConstraints({ aspectRatio: 1, width: { ideal: 640 }, height: { ideal: 640 }, frameRate: { ideal: 24, max: 30 } }); }
+          catch { /* The browser keeps the closest supported camera format. */ }
+        }
+      }
       setRecordingPreview(kind === 'circle' ? stream : null);
       const mimeCandidates = kind === 'voice'
-        ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
-        : ['video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
-      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        ? ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']
+        : ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+      const mimeType = typeof MediaRecorder.isTypeSupported === 'function'
+        ? mimeCandidates.find(type => MediaRecorder.isTypeSupported(type))
+        : undefined;
+      const recorderOptions: MediaRecorderOptions = {
+        ...(mimeType ? { mimeType } : {}),
+        ...(kind === 'circle' ? { videoBitsPerSecond: 900_000, audioBitsPerSecond: 96_000 } : { audioBitsPerSecond: 64_000 }),
+      };
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, recorderOptions);
+      } catch (recorderError) {
+        console.warn('Preferred recording format unavailable; using browser default.', recorderError);
+        recorder = new MediaRecorder(stream);
+      }
       mediaRecorderRef.current = recorder;
       recordChunksRef.current = [];
       recordStartedAtRef.current = Date.now();
