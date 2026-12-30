@@ -1378,13 +1378,13 @@ export default function App() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: kind === 'circle' ? { facingMode: { ideal: 'user' }, width: { ideal: 640, max: 720 }, height: { ideal: 640, max: 720 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 24, max: 30 } } : false,
+        video: kind === 'circle' ? { facingMode: { ideal: 'user' }, width: { ideal: 720, max: 960 }, height: { ideal: 720, max: 960 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 30, max: 30 } } : false,
       });
       recordStreamRef.current = stream;
       if (kind === 'circle') {
         const cameraTrack = stream.getVideoTracks()[0];
         if (cameraTrack) {
-          try { await cameraTrack.applyConstraints({ aspectRatio: 1, width: { ideal: 640 }, height: { ideal: 640 }, frameRate: { ideal: 24, max: 30 } }); }
+          try { await cameraTrack.applyConstraints({ aspectRatio: 1, width: { ideal: 720 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }); }
           catch { /* The browser keeps the closest supported camera format. */ }
         }
       }
@@ -1397,7 +1397,7 @@ export default function App() {
         : undefined;
       const recorderOptions: MediaRecorderOptions = {
         ...(mimeType ? { mimeType } : {}),
-        ...(kind === 'circle' ? { videoBitsPerSecond: 560_000, audioBitsPerSecond: 64_000 } : { audioBitsPerSecond: 64_000 }),
+        ...(kind === 'circle' ? { videoBitsPerSecond: 1_100_000, audioBitsPerSecond: 96_000 } : { audioBitsPerSecond: 64_000 }),
       };
       let recorder: MediaRecorder;
       try {
