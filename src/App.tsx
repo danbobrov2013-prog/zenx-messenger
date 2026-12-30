@@ -796,6 +796,7 @@ export default function App() {
   }, [activeTab, activeId, jumpMessageId, chats]);
 
   useEffect(() => {
+    closeCircleCamera();
     discardCircleReview();
     setReplyTarget(null);
     setReactionPickerFor(null);
@@ -1988,17 +1989,47 @@ export default function App() {
             <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>
             {showTimestamps && <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>}
           </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
-          {circleReview && <section className="circle-review-panel">
-            <div className="circle-review-heading"><span>Предпросмотр видеокружка</span><small>{String(Math.floor(circleReview.duration / 60000)).padStart(2, '0')}:{String(Math.floor(circleReview.duration / 1000) % 60).padStart(2, '0')}</small></div>
-            <div className="circle-review-stage">
+          {circleReview && <section className="circle-review-panel circle-review-overlay" role="dialog" aria-modal="true" aria-label="Предпросмотр видеокружка">
+            <div className="circle-review-heading"><span>Проверь видеокружок</span><small>{String(Math.floor(circleReview.duration / 60000)).padStart(2, '0')}:{String(Math.floor(circleReview.duration / 1000) % 60).padStart(2, '0')}</small></div>
+            <div className="circle-review-stage circle-review-stage-large">
               <video ref={circleReviewVideoRef} src={circleReview.url} className="circle-review-video" playsInline muted={circleReviewMuted} onPlay={() => setCircleReviewPlaying(true)} onPause={() => setCircleReviewPlaying(false)} onEnded={() => setCircleReviewPlaying(false)} onClick={toggleCircleReviewPlayback}/>
-              <button type="button" className="circle-review-play" onClick={toggleCircleReviewPlayback} aria-label={circleReviewPlaying ? 'Пауза предпросмотра' : 'Воспроизвести предпросмотр'}>{circleReviewPlaying ? <Pause size={16} fill="currentColor"/> : <Play size={17} fill="currentColor"/>}</button>
-              <button type="button" className="circle-review-volume" onClick={toggleCircleReviewMuted} aria-label={circleReviewMuted ? 'Включить звук' : 'Выключить звук'}>{circleReviewMuted ? <VolumeX size={13}/> : <Volume2 size={13}/>}</button>
+              <button type="button" className="circle-review-play" onClick={toggleCircleReviewPlayback} aria-label={circleReviewPlaying ? 'Пауза предпросмотра' : 'Воспроизвести предпросмотр'}>{circleReviewPlaying ? <Pause size={22} fill="currentColor"/> : <Play size={24} fill="currentColor"/>}</button>
+              <button type="button" className="circle-review-volume" onClick={toggleCircleReviewMuted} aria-label={circleReviewMuted ? 'Включить звук' : 'Выключить звук'}>{circleReviewMuted ? <VolumeX size={17}/> : <Volume2 size={17}/>}</button>
             </div>
-            <div className="circle-review-actions"><button type="button" className="circle-review-retake" onClick={discardCircleReview} disabled={uploadBusy}><RotateCcw size={15}/> Перезаписать</button><button type="button" className="circle-review-send" onClick={() => void sendCircleReview()} disabled={uploadBusy}><Send size={15}/> {uploadBusy ? 'Отправляем…' : 'Отправить'}</button></div>
+            <div className="circle-review-destination">Отправка в выбранный чат</div>
+            <div className="circle-review-actions circle-review-actions-large">
+              <button type="button" className="circle-review-retake" onClick={() => { discardCircleReview(); void openCircleCamera(); }} disabled={uploadBusy}><RotateCcw size={17}/> Перезаписать</button>
+              <button type="button" className="circle-review-send" onClick={() => void sendCircleReview()} disabled={uploadBusy}><Send size={17}/> {uploadBusy ? 'Отправляем…' : 'Отправить'}</button>
+            </div>
           </section>}
-          {recordingPreview && <div className="record-preview-stage"><video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview && element.srcObject !== recordingPreview) { element.srcObject = recordingPreview; void element.play().catch(() => undefined); } }}/><span className="record-preview-live"><i/> REC</span><span className="record-preview-label">Видеокружок · до 60 секунд</span></div>}
-          {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запись голосового…' : 'Запись видеосообщения…'} <strong className="recording-clock">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}</strong><div className="recording-actions"><button type="button" className="recording-cancel" onClick={cancelRecording}>Отмена</button><button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Отправить</button></div></div>}
+          {recordingPreview && <section className="circle-camera-modal" role="dialog" aria-modal="true" aria-label="Камера видеокружка">
+            <div className="circle-camera-topbar">
+              <button type="button" className="circle-camera-close" onClick={closeCircleCamera} aria-label="Закрыть камеру"><X size={20}/></button>
+              <div className="circle-camera-title"><b>Видеокружок</b><span>{cameraFacing === 'user' ? 'Фронтальная камера' : 'Основная камера'}</span></div>
+              <span className="circle-camera-clock">{recordingKind === 'circle' ? `REC · ${String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:${String(recordingSeconds % 60).padStart(2, '0')}` : 'До 60 секунд'}</span>
+            </div>
+            <div className="circle-camera-center">
+              <div className={`circle-camera-orb ${recordingKind === 'circle' ? 'is-recording' : ''}`}>
+                <video ref={circleCameraVideoRef} className="circle-camera-live-video" playsInline muted/>
+                {recordingKind === 'circle' && <span className="circle-camera-rec"><i/> REC</span>}
+              </div>
+              <p>{recordingKind === 'circle' ? 'Запись идёт. Нажми кнопку, чтобы закончить.' : 'Проверь кадр. Изображение не зеркалится.'}</p>
+            </div>
+            <div className="circle-camera-controls">
+              <button type="button" className="circle-camera-tool" onClick={() => void switchCircleCamera()} disabled={cameraBusy || recordingKind === 'circle'} title={recordingKind === 'circle' ? 'Останови запись для смены камеры' : 'Переключить камеру'}>
+                <RotateCcw size={19}/><span>Камера</span>
+              </button>
+              <button type="button" className={torchEnabled ? 'circle-camera-tool active' : 'circle-camera-tool'} onClick={() => void toggleCircleTorch()} disabled={!torchSupported || cameraBusy} title={torchSupported ? 'Фонарик' : 'Фонарик не поддерживается этой камерой'}>
+                <Zap size={19}/><span>Фонарик</span>
+              </button>
+              <button type="button" className={recordingKind === 'circle' ? 'circle-camera-record is-recording' : 'circle-camera-record'} onClick={() => recordingKind === 'circle' ? mediaRecorderRef.current?.stop() : startCircleRecording()} disabled={cameraBusy || uploadBusy}>
+                {recordingKind === 'circle' ? <StopCircle size={24}/> : <Camera size={24}/>}
+                <span>{recordingKind === 'circle' ? 'Завершить' : 'Записать'}</span>
+              </button>
+            </div>
+            <div className="circle-camera-footnote">{torchSupported ? (torchEnabled ? 'Фонарик включён' : 'Фонарик доступен') : 'Фонарик зависит от камеры телефона'} · {cameraBusy ? 'Переключение…' : 'Камера готова'}</div>
+          </section>}
+          {recordingKind === 'voice' && <div className="recording-banner"><span className="recording-dot"/> Запись голосового… <strong className="recording-clock">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}</strong><div className="recording-actions"><button type="button" className="recording-cancel" onClick={cancelRecording}>Отмена</button><button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Отправить</button></div></div>}
           <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
           {replyTarget && <div className="reply-composer"><Reply size={16}/><div><b>Ответ на сообщение</b><span>{chatPreview(replyTarget.body)}</span></div><button type="button" onClick={() => setReplyTarget(null)} aria-label="Отменить ответ"><X size={15}/></button></div>}<form className="composer" onSubmit={sendMessage}><div className="composer-emoji-wrap"><button type="button" className="compose-icon" onClick={() => setEmojiPickerOpen(value => !value)} aria-label="Открыть эмодзи" title="Эмодзи"><SmilePlus size={18}/></button>{emojiPickerOpen && <div className="composer-emoji-picker">{CHAT_EMOJIS.map(emoji => <button type="button" key={emoji} onClick={() => appendEmoji(emoji)}>{emoji}</button>)}</div>}</div>
             <button type="button" className="compose-icon" disabled={uploadBusy || Boolean(recordingKind)} onClick={() => fileInputRef.current?.click()} aria-label="Прикріпити файл" title="Фото, відео або файл"><Paperclip size={18}/></button>
