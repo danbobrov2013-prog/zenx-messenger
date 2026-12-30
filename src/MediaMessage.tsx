@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Download, FileText, LoaderCircle, Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, FileText, LoaderCircle, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from './supabase';
 
 export type ZenxMedia = {
@@ -22,12 +22,104 @@ export function parseMediaBody(body: string): ZenxMedia | null {
     const validSize = Number.isSafeInteger(value?.size) && value.size >= 1 && value.size <= 50 * 1024 * 1024;
     const validName = typeof value?.name === 'string' && value.name.length > 0 && value.name.length <= 120;
     const validMime = typeof value?.mime === 'string' && value.mime.length > 0 && value.mime.length <= 120;
-    return validPath && validSize && validName && validMime && ['image', 'video', 'file', 'voice', 'circle'].includes(value.kind) ? value : null;
+    const validDuration = value?.duration === undefined || (Number.isFinite(value.duration) && value.duration >= 0 && value.duration <= 360000);
+    return validPath && validSize && validName && validMime && validDuration && ['image', 'video', 'file', 'voice', 'circle'].includes(value.kind) ? value : null;
   } catch { return null; }
 }
 
 const formatSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-const formatDuration = (ms = 0) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+const formatTime = (seconds = 0) => {
+  const safe = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
+};
+const WAVE = [7,12,18,10,23,15,8,19,26,13,9,22,16,28,12,18,8,23,14,19,10,25,15,8,20,13,24,11,17,7];
+
+function VideoCirclePlayer({ url, durationMs = 0 }: { url: string; durationMs?: number }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(durationMs / 1000);
+  const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  const togglePlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => setPlaying(false));
+    else video.pause();
+  };
+
+  return <div className="video-circle-player" style={{ '--circle-progress': progress + '%' } as React.CSSProperties}>
+    <video
+      ref={videoRef}
+      src={url}
+      playsInline
+      preload="metadata"
+      muted={muted}
+      onPlay={() => setPlaying(true)}
+      onPause={() => setPlaying(false)}
+      onEnded={() => { setPlaying(false); setCurrentTime(0); }}
+      onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
+      onLoadedMetadata={event => {
+        const actual = event.currentTarget.duration;
+        if (Number.isFinite(actual) && actual > 0) setDuration(actual);
+      }}
+      onClick={togglePlayback}
+      aria-label="Видеокружок"
+    />
+    <button type="button" className="video-circle-play" onClick={togglePlayback} aria-label={playing ? 'Пауза' : 'Воспроизвести видеокружок'}>
+      {playing ? <Pause size={21} fill="currentColor"/> : <Play size={22} fill="currentColor"/>}
+    </button>
+    <button type="button" className="video-circle-volume" onClick={() => setMuted(value => !value)} aria-label={muted ? 'Включить звук' : 'Выключить звук'}>
+      {muted ? <VolumeX size={14}/> : <Volume2 size={14}/>}
+    </button>
+    <span className="video-circle-duration">{formatTime(playing ? duration : durationMs ? durationMs / 1000 : duration)}</span>
+  </div>;
+}
+
+function VoiceMessagePlayer({ url, durationMs = 0 }: { url: string; durationMs?: number }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(durationMs / 1000);
+  const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  const togglePlayback = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) void audio.play().catch(() => setPlaying(false));
+    else audio.pause();
+  };
+
+  return <div className="voice-message">
+    <audio
+      ref={audioRef}
+      src={url}
+      preload="metadata"
+      onPlay={() => setPlaying(true)}
+      onPause={() => setPlaying(false)}
+      onEnded={() => { setPlaying(false); setCurrentTime(0); }}
+      onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
+      onLoadedMetadata={event => {
+        const actual = event.currentTarget.duration;
+        if (Number.isFinite(actual) && actual > 0) setDuration(actual);
+      }}
+    />
+    <button type="button" className="voice-play" onClick={togglePlayback} aria-label={playing ? 'Пауза голосового сообщения' : 'Воспроизвести голосовое сообщение'}>
+      {playing ? <Pause size={16} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}
+    </button>
+    <div className="voice-content">
+      <div className="voice-wave" aria-hidden="true">
+        {WAVE.map((height, index) => <i key={index} className={index / WAVE.length * 100 <= progress ? 'played' : ''} style={{ height: height + 'px' }}/>)}
+      </div>
+      <input className="voice-seek" type="range" min={0} max={Math.max(duration, 0.1)} step={0.1} value={Math.min(currentTime, Math.max(duration, 0.1))} onChange={event => {
+        const audio = audioRef.current;
+        if (audio) { audio.currentTime = Number(event.target.value); setCurrentTime(audio.currentTime); }
+      }} aria-label="Перемотка голосового сообщения"/>
+      <div className="voice-time-row"><span>{formatTime(currentTime)}</span><span>{formatTime(duration || durationMs / 1000)}</span></div>
+    </div>
+  </div>;
+}
 
 export function MediaMessage({ body }: { body: string }) {
   const media = parseMediaBody(body);
@@ -36,8 +128,10 @@ export function MediaMessage({ body }: { body: string }) {
 
   useEffect(() => {
     let alive = true;
+    setUrl('');
+    setFailed(false);
     if (!media || !supabase) return;
-    supabase.storage.from('chat-media').createSignedUrl(media.path, 600)
+    supabase.storage.from('chat-media').createSignedUrl(media.path, 3600)
       .then(({ data, error }) => {
         if (!alive) return;
         if (error || !data?.signedUrl) setFailed(true);
@@ -47,11 +141,12 @@ export function MediaMessage({ body }: { body: string }) {
   }, [media?.path]);
 
   if (!media) return <span>{body}</span>;
-  if (failed) return <span className="media-error">Файл недоступний або видалений</span>;
-  if (!url) return <span className="media-loading"><LoaderCircle size={15} className="spin"/> Завантаження вкладення…</span>;
+  if (failed) return <span className="media-error">Файл недоступен или удалён</span>;
+  if (!url) return <span className="media-loading"><LoaderCircle size={14} className="spin"/> Загрузка…</span>;
 
-  if (media.kind === 'image') return <a className="media-image-link" href={url} target="_blank" rel="noopener noreferrer"><img className="media-image" src={url} alt={media.name}/></a>;
-  if (media.kind === 'video' || media.kind === 'circle') return <video className={media.kind === 'circle' ? 'media-circle' : 'media-video'} src={url} controls playsInline preload="metadata"/>;
-  if (media.kind === 'voice') return <div className="voice-message"><div className="voice-icon"><Play size={15} fill="currentColor"/></div><div className="voice-content"><audio src={url} controls preload="metadata"/><span>{formatDuration(media.duration)} · Голосове повідомлення</span></div></div>;
-  return <a className="media-file" href={url} target="_blank" rel="noreferrer" download={media.name}><span className="media-file-icon"><FileText size={20}/></span><span className="media-file-copy"><b>{media.name}</b><small>{formatSize(media.size)}</small></span><Download size={17}/></a>;
+  if (media.kind === 'image') return <a className="media-image-link" href={url} target="_blank" rel="noopener noreferrer"><img className="media-image" src={url} alt={media.name} loading="lazy"/></a>;
+  if (media.kind === 'circle') return <VideoCirclePlayer url={url} durationMs={media.duration}/>;
+  if (media.kind === 'video') return <video className="media-video" src={url} controls playsInline preload="metadata"/>;
+  if (media.kind === 'voice') return <VoiceMessagePlayer url={url} durationMs={media.duration}/>;
+  return <a className="media-file" href={url} target="_blank" rel="noreferrer" download={media.name}><span className="media-file-icon"><FileText size={19}/></span><span className="media-file-copy"><b>{media.name}</b><small>{formatSize(media.size)}</small></span><Download size={16}/></a>;
 }
