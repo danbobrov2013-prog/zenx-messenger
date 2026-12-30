@@ -1255,3 +1255,16 @@ body{background:#090b14;background-image:radial-gradient(ellipse at 12% 0%,#4737
   .group-create-modal{max-height:82dvh}
   .toast{bottom:calc(90px + env(safe-area-inset-bottom));left:12px;right:12px}
 }
+
+@media(max-width:650px){
+  .contact-quick-icon.calls{background:#35a969}
+  .recent-calls-section{margin-top:14px;padding-bottom:8px}
+  .recent-call-row{width:100%;min-height:68px;display:flex;align-items:center;gap:12px;padding:8px 3px;border:0;border-bottom:1px solid #202023;background:transparent;color:#f4f4f6;text-align:left}
+  .recent-call-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:50%;background:#202c4b;color:#7e9cff}
+  .recent-call-icon.incoming{background:#183729;color:#64d59b}
+  .recent-call-copy{display:grid;gap:4px;flex:1;min-width:0}
+  .recent-call-copy b{font-size:14px}
+  .recent-call-copy small{font-size:11px;color:#96969d}
+  .recent-call-row time{font-size:11px;color:#8f8f96}
+  .recent-calls-empty{padding:17px 10px;border-radius:15px;background:#171719;color:#87878e;font-size:12px;text-align:center}
+}
