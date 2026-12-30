@@ -266,6 +266,10 @@ export default function App() {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [callSeconds, setCallSeconds] = useState(0);
   const [recordingPreview, setRecordingPreview] = useState<MediaStream | null>(null);
+  const [circleReview, setCircleReview] = useState<{ blob: Blob; url: string; duration: number; name: string } | null>(null);
+  const [circleReviewPlaying, setCircleReviewPlaying] = useState(false);
+  const [circleReviewMuted, setCircleReviewMuted] = useState(true);
+  const circleReviewVideoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
@@ -784,6 +788,7 @@ export default function App() {
   }, [activeTab, activeId, jumpMessageId, chats]);
 
   useEffect(() => {
+    discardCircleReview();
     setReplyTarget(null);
     setReactionPickerFor(null);
     setEmojiPickerOpen(false);
@@ -1301,6 +1306,52 @@ export default function App() {
     }
   }
 
+  function discardCircleReview() {
+    const review = circleReview;
+    if (review) URL.revokeObjectURL(review.url);
+    circleReviewVideoRef.current?.pause();
+    setCircleReview(null);
+    setCircleReviewPlaying(false);
+    setCircleReviewMuted(true);
+  }
+
+  function toggleCircleReviewPlayback() {
+    const video = circleReviewVideoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => setNotice('Не удалось воспроизвести предпросмотр.'));
+    else video.pause();
+  }
+
+  function toggleCircleReviewMuted() {
+    const video = circleReviewVideoRef.current;
+    const next = !circleReviewMuted;
+    setCircleReviewMuted(next);
+    if (video) {
+      video.muted = next;
+      if (!next && video.paused) void video.play().catch(() => setCircleReviewMuted(true));
+    }
+  }
+
+  async function sendCircleReview() {
+    const review = circleReview;
+    if (!review || uploadBusy) return;
+    setUploadBusy(true);
+    setNotice('Подготавливаем видеокружок…');
+    try {
+      const poster = await createVideoPoster(review.blob);
+      await uploadAndSendMedia(review.blob, 'circle', review.name, review.duration, poster);
+      setCircleReview(null);
+      setCircleReviewPlaying(false);
+      setCircleReviewMuted(true);
+      URL.revokeObjectURL(review.url);
+    } catch (error) {
+      console.error(error);
+      setNotice('Не удалось подготовить видеокружок. Попробуй ещё раз.');
+    } finally {
+      setUploadBusy(false);
+    }
+  }
+
   function cancelRecording() {
     if (mediaRecorderRef.current?.state === 'recording') {
       cancelRecordingRef.current = true;
@@ -1309,6 +1360,7 @@ export default function App() {
   }
 
   async function toggleRecording(kind: 'voice' | 'circle') {
+    if (circleReview) { setNotice('Сначала отправь или перезапиши текущий видеокружок.'); return; }
     if (recordingKind) {
       if (recordingKind === kind && mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
       else if (recordingKind !== kind) setNotice('Спочатку заверши поточний запис.');
@@ -1366,20 +1418,14 @@ export default function App() {
         if (recordingTimerRef.current !== null) window.clearTimeout(recordingTimerRef.current);
         recordingTimerRef.current = null;
         if (blob.size && !cancelRecordingRef.current && duration >= 500) {
-          void (async () => {
-            if (kind === 'circle') {
-              setUploadBusy(true);
-              setNotice('Подготавливаем видеокружок…');
-            }
-            try {
-              const poster = kind === 'circle' ? await createVideoPoster(blob) : null;
-              await uploadAndSendMedia(blob, kind, recordingName, duration, poster);
-            } catch (error) {
-              console.error(error);
-              setUploadBusy(false);
-              setNotice('Не удалось подготовить видеокружок. Попробуй записать ещё раз.');
-            }
-          })();
+          if (kind === 'circle') {
+            const reviewUrl = URL.createObjectURL(blob);
+            setCircleReview({ blob, url: reviewUrl, duration, name: recordingName });
+            setCircleReviewMuted(true);
+            setNotice('Проверь видеокружок перед отправкой.');
+          } else {
+            void uploadAndSendMedia(blob, kind, recordingName, duration);
+          }
         }
         else if (cancelRecordingRef.current) setNotice('Запись отменена.');
         else if (duration < 500) setNotice('Запись слишком короткая. Запиши хотя бы полсекунды.');
@@ -1511,6 +1557,15 @@ export default function App() {
             <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>
             {showTimestamps && <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>}
           </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
+          {circleReview && <section className="circle-review-panel">
+            <div className="circle-review-heading"><span>Предпросмотр видеокружка</span><small>{String(Math.floor(circleReview.duration / 60000)).padStart(2, '0')}:{String(Math.floor(circleReview.duration / 1000) % 60).padStart(2, '0')}</small></div>
+            <div className="circle-review-stage">
+              <video ref={circleReviewVideoRef} src={circleReview.url} className="circle-review-video" playsInline muted={circleReviewMuted} onPlay={() => setCircleReviewPlaying(true)} onPause={() => setCircleReviewPlaying(false)} onEnded={() => setCircleReviewPlaying(false)} onClick={toggleCircleReviewPlayback}/>
+              <button type="button" className="circle-review-play" onClick={toggleCircleReviewPlayback} aria-label={circleReviewPlaying ? 'Пауза предпросмотра' : 'Воспроизвести предпросмотр'}>{circleReviewPlaying ? <Pause size={16} fill="currentColor"/> : <Play size={17} fill="currentColor"/>}</button>
+              <button type="button" className="circle-review-volume" onClick={toggleCircleReviewMuted} aria-label={circleReviewMuted ? 'Включить звук' : 'Выключить звук'}>{circleReviewMuted ? <VolumeX size={13}/> : <Volume2 size={13}/>}</button>
+            </div>
+            <div className="circle-review-actions"><button type="button" className="circle-review-retake" onClick={discardCircleReview} disabled={uploadBusy}><RotateCcw size={15}/> Перезаписать</button><button type="button" className="circle-review-send" onClick={() => void sendCircleReview()} disabled={uploadBusy}><Send size={15}/> {uploadBusy ? 'Отправляем…' : 'Отправить'}</button></div>
+          </section>}
           {recordingPreview && <div className="record-preview-stage"><video className="record-preview" autoPlay muted playsInline ref={element => { if (element && recordingPreview && element.srcObject !== recordingPreview) { element.srcObject = recordingPreview; void element.play().catch(() => undefined); } }}/><span className="record-preview-live"><i/> REC</span><span className="record-preview-label">Видеокружок · до 60 секунд</span></div>}
           {recordingKind && <div className="recording-banner"><span className="recording-dot"/> {recordingKind === 'voice' ? 'Запись голосового…' : 'Запись видеосообщения…'} <strong className="recording-clock">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}</strong><div className="recording-actions"><button type="button" className="recording-cancel" onClick={cancelRecording}>Отмена</button><button type="button" onClick={() => mediaRecorderRef.current?.stop()}><StopCircle size={15}/> Отправить</button></div></div>}
           <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
