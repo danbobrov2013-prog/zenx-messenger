@@ -288,6 +288,7 @@ export default function App() {
   const localCallVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteCallVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteCallAudioRef = useRef<HTMLAudioElement | null>(null);
+  const sendingMessageRef = useRef(false);
 
   useEffect(() => {
     if (!recordingKind) { setRecordingSeconds(0); return; }
@@ -1980,19 +1981,48 @@ export default function App() {
   async function sendMessage(event?: React.FormEvent) {
     event?.preventDefault();
     const body = draft.trim();
-    if (!body || !current || !supabase || !session?.user) return;
-    const draftKey = `zenx-chat-draft:${session.user.id}:${current.id}`;
+    const chat = current;
+    const client = supabase;
+    const user = session?.user;
+    if (!body || !chat || !client || !user || sendingMessageRef.current) return;
+
+    sendingMessageRef.current = true;
+    const draftKey = `zenx-chat-draft:${user.id}:${chat.id}`;
     setDraft('');
-    localStorage.removeItem(draftKey);
-    const { data, error } = await supabase.from('messages')
-      .insert({ conversation_id: current.id, sender_id: session.user.id, body, reply_to_message_id: replyTarget?.id ?? null })
-      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name').single();
-    if (error) { setDraft(body); localStorage.setItem(draftKey, body); setNotice(error.message); }
-    else {
+    try { localStorage.removeItem(draftKey); } catch { /* Draft is still cleared in memory. */ }
+
+    try {
+      const { data, error } = await client.from('messages')
+        .insert({
+          conversation_id: chat.id,
+          sender_id: user.id,
+          body,
+          reply_to_message_id: replyTarget?.id ?? null,
+        })
+        .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
+        .single();
+
+      if (error) throw error;
+      if (!data) throw new Error('Сервер не подтвердил отправку сообщения.');
+
       setReplyTarget(null);
-      setChats(existing => existing.map(chat => chat.id === current.id && !chat.messages.some(m => m.id === data.id)
-        ? { ...chat, messages: [...chat.messages, data as Message] } : chat));
+      setChats(existing => {
+        const exists = existing.some(item => item.id === chat.id);
+        return exists
+          ? existing.map(item => item.id === chat.id && !item.messages.some(message => message.id === data.id)
+            ? { ...item, messages: [...item.messages, data as Message] }
+            : item)
+          : existing;
+      });
+      if (!chats.some(item => item.id === chat.id)) void loadChats();
       if (soundEnabled) playUiSound('message');
+    } catch (error) {
+      setDraft(body);
+      try { localStorage.setItem(draftKey, body); } catch { /* Keep the draft in React state. */ }
+      console.error('ZENX message send failed:', error);
+      setNotice(error instanceof Error ? error.message : 'Не удалось отправить сообщение. Текст восстановлен в поле ввода.');
+    } finally {
+      sendingMessageRef.current = false;
     }
   }
 
