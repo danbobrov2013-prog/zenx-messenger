@@ -184,9 +184,10 @@ export function MediaMessage({ body }: { body: string }) {
     setUrl('');
     setPosterUrl('');
     setFailed(false);
-    if (!media || !supabase) return;
+    const client = supabase;
+    if (!media || !client) return;
     const refreshSignedUrl = async () => {
-      const { data, error } = await supabase.storage.from('chat-media').createSignedUrl(media.path, 3600);
+      const { data, error } = await client.storage.from('chat-media').createSignedUrl(media.path, 3600);
       if (!alive) return;
       if (error || !data?.signedUrl) {
         setFailed(true);
@@ -195,7 +196,7 @@ export function MediaMessage({ body }: { body: string }) {
       setFailed(false);
       setUrl(data.signedUrl);
       if (media.poster_path) {
-        const poster = await supabase.storage.from('chat-media').createSignedUrl(media.poster_path, 3600);
+        const poster = await client.storage.from('chat-media').createSignedUrl(media.poster_path, 3600);
         if (alive && !poster.error && poster.data?.signedUrl) setPosterUrl(poster.data.signedUrl);
       }
       refreshTimer = window.setTimeout(() => { void refreshSignedUrl(); }, 50 * 60 * 1000);
