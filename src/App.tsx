@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Atom, Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy } from 'lucide-react';
+import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
@@ -981,7 +981,7 @@ export default function App() {
     }
   }
 
-  if (!isSupabaseConfigured) return <div className="auth-screen"><div className="auth-card"><div className="auth-brand"><Atom size={30}/></div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>ZENX MESSENGER</h1><p>Хмарне підключення ще не налаштоване. Перевір змінні середовища збірки.</p></div></div>;
+  if (!isSupabaseConfigured) return <div className="auth-screen"><div className="auth-card"><div className="auth-brand"><Sparkles size={30}/></div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>ZENX MESSENGER</h1><p>Хмарне підключення ще не налаштоване. Перевір змінні середовища збірки.</p></div></div>;
   if (!authReady) return <div className="auth-screen"><LoaderCircle className="spin"/></div>;
   if (!session) return <div className="auth-screen">
     <div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/>
@@ -1006,7 +1006,7 @@ export default function App() {
   </div>;
 
   return <div className={`shell theme-${theme} ${reducedMotion ? "reduced-motion" : ""} ${compactMode ? "compact-mode" : ""}`}>
-    <aside className="rail"><div className="brand"><Atom size={25}/></div><div className="rail-bottom"><button className="rail-btn" onClick={signOut} title="Вийти"><LogOut/></button><div className="profile-mini">{initials(session.user.email ?? 'Z')}</div></div></aside>
+    <aside className="rail"><div className="brand"><Sparkles size={25}/></div><div className="rail-bottom"><button className="rail-btn" onClick={signOut} title="Вийти"><LogOut/></button><div className="profile-mini">{initials(session.user.email ?? 'Z')}</div></div></aside>
     {activeTab === 'chats' && <section className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
       <header className="side-head"><div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>Повідомлення</h1></div><button className="icon-btn" onClick={openPeople} aria-label="Контакти"><Plus size={19}/></button></header>
       <div className="search"><Search size={17}/><input placeholder="Пошук чатів…" value={query} onChange={e => { setQuery(e.target.value); setSearchActive(false); }} onKeyDown={e => { if (e.key === 'Enter') void searchAllMessages(); }}/>{query && <button className="search-clear" onClick={() => { setQuery(''); setSearchActive(false); setSearchResults([]); }} aria-label="Очистити пошук"><X size={14}/></button>}<button type="button" className="search-submit" onClick={() => void searchAllMessages()} disabled={searchBusy || query.trim().length < 2} aria-label="Искать сообщения" title="Искать сообщения">{searchBusy ? <LoaderCircle size={15} className="spin"/> : <Search size={15}/>}</button></div>
