@@ -64,7 +64,7 @@ export function useWebRTCCall(
   }, []);
 
   const makePeer = useCallback((stream: MediaStream) => {
-    const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] });
     peerRef.current = peer;
     stream.getTracks().forEach(track => peer.addTrack(track, stream));
     peer.ontrack = event => {
@@ -74,9 +74,27 @@ export function useWebRTCCall(
     peer.onicecandidate = event => {
       if (event.candidate) void sendSignal('ice', { candidate: event.candidate.toJSON() });
     };
+    let disconnectTimer: number | null = null;
     peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'connected') setStatus('connected');
-      if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') setStatus('ended');
+      if (peer.connectionState === 'connected') {
+        if (disconnectTimer !== null) window.clearTimeout(disconnectTimer);
+        disconnectTimer = null;
+        setStatus('connected');
+      } else if (peer.connectionState === 'disconnected') {
+        setStatus('connecting');
+        if (disconnectTimer === null) {
+          disconnectTimer = window.setTimeout(() => {
+            if (peer.connectionState === 'disconnected') {
+              stopMedia();
+              setStatus('ended');
+            }
+          }, 8000);
+        }
+      } else if (peer.connectionState === 'failed' || peer.connectionState === 'closed') {
+        if (disconnectTimer !== null) window.clearTimeout(disconnectTimer);
+        disconnectTimer = null;
+        setStatus('ended');
+      }
     };
     return peer;
   }, [sendSignal]);
