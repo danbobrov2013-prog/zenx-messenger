@@ -238,6 +238,7 @@ export default function App() {
   const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
   const [messageReads, setMessageReads] = useState<MessageRead[]>([]);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const unreadRefreshRequestRef = useRef(0);
   const [reactionPickerFor, setReactionPickerFor] = useState<number | null>(null);
   const [reactionBusyKey, setReactionBusyKey] = useState<string | null>(null);
   const [peerOnline, setPeerOnline] = useState(false);
@@ -426,11 +427,13 @@ export default function App() {
   }, []);
 
   const refreshUnreadCounts = useCallback(async () => {
+    const requestId = ++unreadRefreshRequestRef.current;
     if (!supabase || !session?.user.id) {
       setUnreadCounts({});
       return;
     }
     const { data, error } = await supabase.rpc('get_unread_message_counts');
+    if (requestId !== unreadRefreshRequestRef.current) return;
     if (error) {
       console.warn('ZENX unread count refresh failed:', error);
       return;
@@ -448,6 +451,21 @@ export default function App() {
   useEffect(() => {
     void refreshUnreadCounts();
   }, [refreshUnreadCounts]);
+
+  useEffect(() => {
+    if (!session?.user.id) return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshUnreadCounts();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('focus', refreshWhenVisible);
+    window.addEventListener('online', refreshWhenVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('focus', refreshWhenVisible);
+      window.removeEventListener('online', refreshWhenVisible);
+    };
+  }, [session?.user.id, refreshUnreadCounts]);
 
   useEffect(() => {
     const total = Object.values(unreadCounts).reduce((sum, count) => sum + count, 0);
@@ -938,6 +956,7 @@ export default function App() {
         if (!alive) return;
         if (status === 'SUBSCRIBED') {
           setRealtimeStatus('connected');
+          void refreshUnreadCounts();
           void syncActiveChat();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           setRealtimeStatus('disconnected');
