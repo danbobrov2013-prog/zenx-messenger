@@ -1,18 +1,78 @@
-const CACHE = 'zenx-messenger-v2';
+const CACHE_PREFIX = 'zenx-messenger-';
+const CACHE = 'zenx-messenger-v3';
 const BASE = self.registration.scope;
-const CORE = [BASE, new URL('index.html', BASE).href, new URL('zenx-icon.svg', BASE).href, new URL('manifest.webmanifest', BASE).href];
+const INDEX_URL = new URL('index.html', BASE).href;
+const CORE_URLS = [
+  BASE,
+  INDEX_URL,
+  new URL('zenx-icon.svg', BASE).href,
+  new URL('manifest.webmanifest', BASE).href,
+];
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)));
-  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE)
+      .then(cache => cache.addAll(CORE_URLS))
+      .then(() => self.skipWaiting())
+  );
 });
+
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)))));
-  self.clients.claim();
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(
+        keys
+          .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+          .map(key => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
+  );
 });
+
 self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
-  event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
-    if (response.ok) { const copy = response.clone(); caches.open(CACHE).then(cache => cache.put(event.request, copy)); }
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Always prefer the latest app shell; use the cached copy only when offline.
+  if (request.mode === 'navigate' || url.href === INDEX_URL) {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE);
+          await cache.put(request, response.clone());
+          await cache.put(INDEX_URL, response.clone());
+        }
+        return response;
+      } catch {
+        return (await caches.match(request))
+          || (await caches.match(BASE))
+          || (await caches.match(INDEX_URL))
+          || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Hashed Vite assets are immutable, so cache-first is safe and fast.
+  const isAppAsset =
+    CORE_URLS.includes(url.href)
+    || url.pathname.includes('/assets/')
+    || ['script', 'style', 'image', 'font'].includes(request.destination);
+  if (!isAppAsset) return;
+
+  event.respondWith((async () => {
+    const cached = await caches.match(request);
+    if (cached) return cached;
+
+    const response = await fetch(request);
+    if (response.ok) {
+      const cache = await caches.open(CACHE);
+      await cache.put(request, response.clone());
+    }
     return response;
-  })));
+  })());
 });
