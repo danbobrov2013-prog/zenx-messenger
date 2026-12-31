@@ -2098,3 +2098,16 @@
   .chat-local-search { margin-bottom: 7px; padding: 7px 9px; }
   .pinned-message-banner { padding: 8px 10px; }
 }
+
+
+/* ZENX phase 12 — group invitations */
+.group-invite-panel { display:grid; gap:9px; margin:0 15px 13px; padding:11px; border:1px solid var(--border,#ffffff1c); border-radius:14px; background:var(--surface-raised,#ffffff07); }
+.group-invite-heading,.group-invite-footer { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.group-invite-heading b { font-size:11px; font-weight:850; }
+.group-invite-heading span,.group-invite-footer>span { color:var(--muted,#a0a3b9); font-size:9px; font-weight:750; }
+.group-invite-list { max-height:190px; min-height:0; padding:3px; }
+.group-invite-list .group-member-option { min-height:52px; }
+.group-invite-footer .profile-save { flex:1 1 auto; min-height:38px; margin:0; }
+.group-invite-footer .profile-save:disabled { opacity:.5; cursor:not-allowed; }
+.theme-light .group-invite-panel { background:#fff; border-color:#e1e3ee; }
+@media (max-width:650px) { .group-invite-panel { margin-inline:12px; padding:9px; } }
