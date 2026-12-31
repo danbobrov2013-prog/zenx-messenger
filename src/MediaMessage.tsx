@@ -104,7 +104,7 @@ function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poste
       playsInline
       muted={muted}
       loop
-      preload="auto"
+      preload="none"
       poster={poster || undefined}
       disablePictureInPicture
       controlsList="nodownload noplaybackrate"
@@ -155,7 +155,7 @@ function VoiceMessagePlayer({ url, durationMs = 0 }: { url: string; durationMs?:
     <audio
       ref={audioRef}
       src={url}
-      preload="metadata"
+      preload="none"
       onPlay={() => setPlaying(true)}
       onPause={() => setPlaying(false)}
       onEnded={() => { setPlaying(false); setCurrentTime(0); }}
@@ -187,43 +187,76 @@ export function MediaMessage({ body }: { body: string }) {
   const [posterUrl, setPosterUrl] = useState('');
   const [failed, setFailed] = useState(false);
 
+  const visibilityRef = useRef<HTMLDivElement | null>(null);
+  const [retry, setRetry] = useState(0);
+
   useEffect(() => {
     let alive = true;
+    let started = false;
     let refreshTimer: number | null = null;
+    let observer: IntersectionObserver | null = null;
     setUrl('');
     setPosterUrl('');
     setFailed(false);
     const client = supabase;
     if (!media || !client) return;
+
     const refreshSignedUrl = async () => {
-      const { data, error } = await client.storage.from('chat-media').createSignedUrl(media.path, 3600);
-      if (!alive) return;
-      if (error || !data?.signedUrl) {
-        setFailed(true);
-        return;
+      if (started) return;
+      started = true;
+      try {
+        const { data, error } = await client.storage.from('chat-media').createSignedUrl(media.path, 3600);
+        if (!alive) return;
+        if (error || !data?.signedUrl) {
+          setFailed(true);
+          return;
+        }
+        setFailed(false);
+        setUrl(data.signedUrl);
+        if (media.poster_path) {
+          const poster = await client.storage.from('chat-media').createSignedUrl(media.poster_path, 3600);
+          if (!alive) return;
+          if (!poster.error && poster.data?.signedUrl) setPosterUrl(poster.data.signedUrl);
+        }
+        refreshTimer = window.setTimeout(() => {
+          started = false;
+          void refreshSignedUrl();
+        }, 50 * 60 * 1000);
+      } catch {
+        if (alive) setFailed(true);
       }
-      setFailed(false);
-      setUrl(data.signedUrl);
-      if (media.poster_path) {
-        const poster = await client.storage.from('chat-media').createSignedUrl(media.poster_path, 3600);
-        if (alive && !poster.error && poster.data?.signedUrl) setPosterUrl(poster.data.signedUrl);
-      }
-      refreshTimer = window.setTimeout(() => { void refreshSignedUrl(); }, 50 * 60 * 1000);
     };
-    void refreshSignedUrl();
+
+    const target = visibilityRef.current;
+    if (typeof IntersectionObserver === 'undefined' || !target) {
+      void refreshSignedUrl();
+    } else {
+      observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          observer?.disconnect();
+          void refreshSignedUrl();
+        }
+      }, { rootMargin: '420px 0px', threshold: 0 });
+      observer.observe(target);
+    }
+
     return () => {
       alive = false;
+      observer?.disconnect();
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
     };
-  }, [media?.path, media?.poster_path]);
+  }, [media?.path, media?.poster_path, retry]);
 
   if (!media) return <span>{body}</span>;
-  if (failed) return <span className="media-error">Файл недоступен или удалён</span>;
-  if (!url) return <span className="media-loading"><LoaderCircle size={14} className="spin"/> Загрузка…</span>;
+  if (failed) return <div ref={visibilityRef} className="media-message">
+    <span className="media-error">Не удалось загрузить вложение. Проверь соединение.</span>
+    <button type="button" className="media-retry" onClick={() => setRetry(value => value + 1)}>Повторить</button>
+  </div>;
+  if (!url) return <div ref={visibilityRef} className="media-message"><span className="media-loading"><LoaderCircle size={14} className="spin"/> Загрузка вложения…</span></div>;
 
-  if (media.kind === 'image') return <a className="media-image-link" href={url} target="_blank" rel="noopener noreferrer"><img className="media-image" src={url} alt={media.name} loading="lazy"/></a>;
-  if (media.kind === 'circle') return <VideoCirclePlayer url={url} poster={posterUrl} durationMs={media.duration}/>;
-  if (media.kind === 'video') return <video className="media-video" src={url} controls playsInline preload="metadata"/>;
-  if (media.kind === 'voice') return <VoiceMessagePlayer url={url} durationMs={media.duration}/>;
-  return <a className="media-file" href={url} target="_blank" rel="noreferrer" download={media.name}><span className="media-file-icon"><FileText size={19}/></span><span className="media-file-copy"><b>{media.name}</b><small>{formatSize(media.size)}</small></span><Download size={16}/></a>;
+  if (media.kind === 'image') return <div ref={visibilityRef} className="media-message"><a className="media-image-link" href={url} target="_blank" rel="noopener noreferrer"><img className="media-image" src={url} alt={media.name} loading="lazy" decoding="async"/></a></div>;
+  if (media.kind === 'circle') return <div ref={visibilityRef} className="media-message"><VideoCirclePlayer url={url} poster={posterUrl} durationMs={media.duration}/></div>;
+  if (media.kind === 'video') return <div ref={visibilityRef} className="media-message"><video className="media-video" src={url} controls playsInline preload="none"/></div>;
+  if (media.kind === 'voice') return <div ref={visibilityRef} className="media-message"><VoiceMessagePlayer url={url} durationMs={media.duration}/></div>;
+  return <div ref={visibilityRef} className="media-message"><a className="media-file" href={url} target="_blank" rel="noreferrer" download={media.name}><span className="media-file-icon"><FileText size={19}/></span><span className="media-file-copy"><b>{media.name}</b><small>{formatSize(media.size)}</small></span><Download size={16}/></a></div>;
 }
