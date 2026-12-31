@@ -37,6 +37,7 @@ const formatTime = (seconds = 0) => {
 };
 const WAVE = [7,12,18,10,23,15,8,19,26,13,9,22,16,28,12,18,8,23,14,19,10,25,15,8,20,13,24,11,17,7];
 let activeCircleVideo: HTMLVideoElement | null = null;
+let activeVoiceAudio: HTMLAudioElement | null = null;
 
 function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poster?: string; durationMs?: number }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -51,20 +52,31 @@ function VideoCirclePlayer({ url, poster, durationMs = 0 }: { url: string; poste
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || typeof IntersectionObserver === 'undefined') return;
+    if (!video) return;
+    let observer: IntersectionObserver | null = null;
     video.muted = true;
-    const observer = new IntersectionObserver(entries => {
-      const entry = entries[0];
-      if (!entry) return;
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.35 && !manuallyPausedRef.current) {
-        void video.play().catch(() => setPlaying(false));
-      } else {
-        video.pause();
-      }
-    }, { threshold: [0, 0.35], rootMargin: '24px 0px' });
-    observer.observe(containerRef.current ?? video);
+
+    const pauseWhenHidden = () => {
+      if (document.hidden) video.pause();
+    };
+    document.addEventListener('visibilitychange', pauseWhenHidden);
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(entries => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.35 && !manuallyPausedRef.current && !document.hidden) {
+          void video.play().catch(() => setPlaying(false));
+        } else {
+          video.pause();
+        }
+      }, { threshold: [0, 0.35], rootMargin: '24px 0px' });
+      observer.observe(containerRef.current ?? video);
+    }
+
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', pauseWhenHidden);
       if (activeCircleVideo === video) activeCircleVideo = null;
       video.pause();
     };
@@ -144,6 +156,14 @@ function VoiceMessagePlayer({ url, durationMs = 0 }: { url: string; durationMs?:
   const [duration, setDuration] = useState(durationMs / 1000);
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
+  useEffect(() => () => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      if (activeVoiceAudio === audio) activeVoiceAudio = null;
+    }
+  }, [url]);
+
   const togglePlayback = () => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -156,8 +176,16 @@ function VoiceMessagePlayer({ url, durationMs = 0 }: { url: string; durationMs?:
       ref={audioRef}
       src={url}
       preload="none"
-      onPlay={() => setPlaying(true)}
-      onPause={() => setPlaying(false)}
+      onPlay={() => {
+        const audio = audioRef.current;
+        if (activeVoiceAudio && activeVoiceAudio !== audio) activeVoiceAudio.pause();
+        if (audio) activeVoiceAudio = audio;
+        setPlaying(true);
+      }}
+      onPause={() => {
+        if (activeVoiceAudio === audioRef.current) activeVoiceAudio = null;
+        setPlaying(false);
+      }}
       onEnded={() => { setPlaying(false); setCurrentTime(0); }}
       onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
       onLoadedMetadata={event => {
