@@ -173,6 +173,9 @@ function authErrorMessage(error: unknown): string {
   if (normalized.includes('email not confirmed')) {
     return 'Підтверди адресу електронної пошти за посиланням у листі.';
   }
+  if (normalized.includes('email link is invalid') || normalized.includes('otp_expired') || normalized.includes('token has expired')) {
+    return 'Посилання недійсне або вже прострочене. Повернися до екрана підтвердження та надішли новий лист.';
+  }
   if (normalized.includes('user already registered') || normalized.includes('already been registered')) {
     return 'Акаунт із цією поштою вже існує. Спробуй увійти або відновити пароль.';
   }
