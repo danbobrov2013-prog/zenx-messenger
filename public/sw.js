@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'zenx-messenger-';
-const CACHE = 'zenx-messenger-v3';
+const CACHE = 'zenx-messenger-v4';
 const BASE = self.registration.scope;
 const INDEX_URL = new URL('index.html', BASE).href;
 const CORE_URLS = [
@@ -45,6 +45,13 @@ self.addEventListener('fetch', event => {
           const cache = await caches.open(CACHE);
           await cache.put(request, response.clone());
           await cache.put(INDEX_URL, response.clone());
+          return response;
+        }
+        if (response.status >= 500) {
+          return (await caches.match(request))
+            || (await caches.match(BASE))
+            || (await caches.match(INDEX_URL))
+            || response;
         }
         return response;
       } catch {
