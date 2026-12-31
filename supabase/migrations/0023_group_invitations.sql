@@ -12,6 +12,8 @@ declare
   v_role text;
   v_member_ids uuid[];
   v_missing_count integer;
+  v_current_count integer;
+  v_new_count integer;
   v_added integer;
 begin
   if v_me is null then raise exception 'Authentication required'; end if;
@@ -33,6 +35,18 @@ begin
   left join public.profiles p on p.id = selected.member_id
   where p.id is null;
   if v_missing_count > 0 then raise exception 'One or more selected users do not exist'; end if;
+
+  select count(*)::integer into v_current_count
+  from public.conversation_members where conversation_id = p_conversation_id;
+  select count(*)::integer into v_new_count
+  from unnest(v_member_ids) as selected(member_id)
+  where not exists (
+    select 1 from public.conversation_members cm
+    where cm.conversation_id = p_conversation_id and cm.user_id = selected.member_id
+  );
+  if v_current_count + v_new_count > 100 then
+    raise exception 'A group can contain at most 100 members';
+  end if;
 
   insert into public.conversation_members (conversation_id, user_id, role)
   select p_conversation_id, selected.member_id, 'member'
