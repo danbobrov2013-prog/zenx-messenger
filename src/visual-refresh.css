@@ -1944,3 +1944,82 @@
 @media (prefers-reduced-motion: reduce) {
   .presence-label { transition: none; }
 }
+
+
+/* ZENX phase 10 — group controls and account session security */
+.settings-session-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--accent-border, #a58bff66);
+  border-radius: 13px;
+  background: var(--accent-soft, #9b83ff18);
+  color: var(--accent, #b5a0ff);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.settings-session-button:disabled { opacity: .58; cursor: wait; }
+.group-manage-modal { max-height: min(760px, calc(100dvh - 28px)); }
+.group-management-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 16px 4px;
+  padding: 13px 14px;
+  border: 1px solid var(--border, #ffffff18);
+  border-radius: 13px;
+  background: var(--surface-raised, #ffffff08);
+}
+.group-management-summary b { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.group-management-summary span { flex: none; color: var(--muted, #a0a3b9); font-size: 10px; }
+.group-member-static { cursor: default; }
+.group-member-role {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid var(--border, #ffffff20);
+  border-radius: 999px;
+  color: var(--muted, #a0a3b9);
+  font-size: 9px;
+  font-weight: 800;
+}
+.group-member-role.owner { border-color: #d7b45a55; background: #d7b45a12; color: #e2c77f; }
+.group-member-role.admin { border-color: #8e9dff55; background: #8e9dff12; color: #aeb8ff; }
+.group-rename-form { display: grid; gap: 9px; margin: 0 15px 12px; }
+.group-rename-form .group-title-field { margin: 0; }
+.group-management-actions { display: flex; gap: 8px; padding: 0 15px; }
+.group-leave-button, .group-close-button {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--border, #ffffff20);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 850;
+  cursor: pointer;
+}
+.group-leave-button { border-color: #e58b9b55; background: #e58b9b12; color: #e99cac; }
+.group-close-button { background: var(--surface-raised, #ffffff08); color: var(--text, #f1efff); }
+.group-leave-button:disabled, .group-close-button:disabled { opacity: .55; cursor: wait; }
+.group-manage-modal > .settings-note { margin: 12px 16px 16px; }
+.theme-light .group-management-summary { background: #fff; border-color: #e3e4ee; }
+.theme-light .group-member-role.owner { color: #8a6918; }
+.theme-light .group-member-role.admin { color: #4f5ca8; }
+.theme-light .group-close-button { color: #292b40; background: #fff; }
+@media (max-width: 650px) {
+  .group-management-summary { margin-inline: 12px; }
+  .group-rename-form { margin-inline: 12px; }
+  .group-management-actions { padding-inline: 12px; }
+}
