@@ -236,6 +236,7 @@ export default function App() {
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
   const [messageReads, setMessageReads] = useState<MessageRead[]>([]);
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [reactionPickerFor, setReactionPickerFor] = useState<number | null>(null);
   const [reactionBusyKey, setReactionBusyKey] = useState<string | null>(null);
   const [peerOnline, setPeerOnline] = useState(false);
@@ -420,6 +421,48 @@ export default function App() {
       data.subscription.unsubscribe();
     };
   }, []);
+
+  const refreshUnreadCounts = useCallback(async () => {
+    if (!supabase || !session?.user.id) {
+      setUnreadCounts({});
+      return;
+    }
+    const { data, error } = await supabase.rpc('get_unread_message_counts');
+    if (error) {
+      console.warn('ZENX unread count refresh failed:', error);
+      return;
+    }
+    const next: Record<string, number> = {};
+    for (const row of data ?? []) {
+      const count = Number(row.unread_count);
+      if (typeof row.conversation_id === 'string' && Number.isFinite(count) && count > 0) {
+        next[row.conversation_id] = count;
+      }
+    }
+    setUnreadCounts(next);
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    void refreshUnreadCounts();
+  }, [refreshUnreadCounts]);
+
+  useEffect(() => {
+    const total = Object.values(unreadCounts).reduce((sum, count) => sum + count, 0);
+    document.title = total > 0
+      ? `(${total > 99 ? '99+' : total}) ZENX MESSENGER`
+      : 'ZENX MESSENGER';
+    if (typeof navigator !== 'undefined') {
+      const badgeApi = navigator as Navigator & {
+        setAppBadge?: (count?: number) => Promise<void>;
+        clearAppBadge?: () => Promise<void>;
+      };
+      if (total > 0 && badgeApi.setAppBadge) {
+        void badgeApi.setAppBadge(total).catch(() => undefined);
+      } else if (total === 0 && badgeApi.clearAppBadge) {
+        void badgeApi.clearAppBadge().catch(() => undefined);
+      }
+    }
+  }, [unreadCounts]);
 
   const loadChats = useCallback(async () => {
     if (!supabase || !session?.user) return;
@@ -806,18 +849,20 @@ export default function App() {
             ...chat,
             messages: chat.messages.filter(message => message.id !== old.id),
           })));
+          void refreshUnreadCounts();
           return;
         }
 
         const next = payload.new as Message;
         if (!next?.conversation_id || typeof next.id !== 'number') return;
+        void refreshUnreadCounts();
 
         if (
           payload.eventType === 'INSERT' &&
           notificationsEnabled &&
           document.hidden &&
           next.sender_id !== userId &&
-          next.conversation_id !== activeId &&
+          !(activeTab === 'chats' && next.conversation_id === activeId) &&
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted'
         ) {
@@ -826,10 +871,17 @@ export default function App() {
             ? 'Тебе пришло новое сообщение.'
             : next.body.slice(0, 120);
           try {
-            new Notification('Новое сообщение в ZENX', {
+            const notification = new Notification('Новое сообщение в ZENX', {
               body,
               tag: 'zenx-message-' + next.conversation_id,
             });
+            notification.onclick = () => {
+              window.focus();
+              setActiveId(next.conversation_id);
+              setActiveTab('chats');
+              setMobileChat(true);
+              notification.close();
+            };
           } catch (error) {
             console.warn('ZENX notification failed:', error);
           }
@@ -851,6 +903,7 @@ export default function App() {
           };
         }));
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reads', filter: `user_id=eq.${userId}` }, () => { void refreshUnreadCounts(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members', filter: `user_id=eq.${userId}` }, () => loadChats())
       .subscribe(status => {
         if (!alive) return;
@@ -873,7 +926,7 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
       void client.removeChannel(channel);
     };
-  }, [session?.user?.id, loadChats, notificationsEnabled, activeId, showMessagePreviews]);
+  }, [session?.user?.id, loadChats, refreshUnreadCounts, notificationsEnabled, activeId, activeTab, showMessagePreviews]);
 
   useEffect(() => {
     const client = supabase;
@@ -1049,15 +1102,14 @@ export default function App() {
       if (alive && !error) setMessageReads((data ?? []) as MessageRead[]);
     };
     const markVisibleMessagesRead = async () => {
-      const unread = current?.messages.filter(message => message.sender_id !== userId) ?? [];
-      if (unread.length) {
-        const rows = unread.map(message => ({
-          message_id: message.id,
-          conversation_id: conversationId,
-          user_id: userId,
-        }));
-        await client.from('message_reads').upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true });
+      const { error } = await client.rpc('mark_conversation_messages_read', {
+        p_conversation_id: conversationId,
+      });
+      if (error) {
+        console.warn('ZENX mark conversation as read failed:', error);
+        return;
       }
+      await refreshUnreadCounts();
     };
     void refreshReads();
     void markVisibleMessagesRead();
@@ -1065,7 +1117,7 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reads', filter: `conversation_id=eq.${conversationId}` }, () => { void refreshReads(); })
       .subscribe();
     return () => { alive = false; void client.removeChannel(channel); };
-  }, [session?.user.id, activeTab, current?.id, current?.messages.length, current?.kind]);
+  }, [session?.user.id, activeTab, current?.id, current?.messages.length, current?.kind, refreshUnreadCounts]);
 
   useEffect(() => {
     const client = supabase;
@@ -2427,8 +2479,8 @@ export default function App() {
         <div className="message-search-heading"><b>Результаты поиска</b><span>{searchBusy ? 'Ищем…' : searchResults.length + ' найдено'}</span></div>
         {!searchBusy && !searchResults.length && <div className="empty-state">Ничего не найдено. Попробуй другое слово.</div>}
         {searchResults.map(message => { const chat = chats.find(item => item.id === message.conversation_id); return <button type="button" className="message-search-result" key={message.id} onClick={() => openSearchResult(message)}><span className="message-search-chat">{chat ? chatName(chat) : 'Чат'} · {message.sender_id === session.user.id ? 'Ты' : 'Собеседник'}</span><span className="message-search-body">{chatPreview(message.body)}</span><time>{timeLabel(message.created_at)}</time></button>; })}
-      </div>}<div className="chat-list" style={{ display: searchActive ? 'none' : undefined }}>{favoriteChat && (!query || chatName(favoriteChat).toLowerCase().includes(query.toLowerCase()) || chatPreview(favoriteChat.messages.at(-1)?.body).toLowerCase().includes(query.toLowerCase())) && <div className={`chat-row-wrap saved-chat-row ${activeId === favoriteChat.id ? 'is-pinned' : ''}`}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === favoriteChat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(favoriteChat.id); setActiveTab('chats'); setMobileChat(true); }}><div className="avatar saved-avatar"><BookmarkCheck size={20}/></div><div className="chat-meta"><div className="chat-top"><b>Избранное</b><time>{timeLabel(favoriteChat.messages.at(-1)?.created_at)}</time></div><div className="chat-bottom"><span>{favoriteChat.messages.length ? chatPreview(favoriteChat.messages.at(-1)?.body) : 'Сообщения самому себе'}</span></div></div></motion.button></div>}{visibleChats.map(chat => <div className={`chat-row-wrap ${pinnedChatIds.includes(chat.id) ? 'is-pinned' : ''}`} key={chat.id}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
-        <UserAvatar className="avatar" name={chatName(chat)} avatarUrl={chatAvatarUrl(chat)}/><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b>{pinnedChatIds.includes(chat.id) && <Pin size={12} className="chat-pinned-mark"/>}<time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{showMessagePreviews ? chatPreview(chat.messages.at(-1)?.body) : chat.messages.length ? 'Новое сообщение' : 'Начни разговор'}</span></div></div>
+      </div>}<div className="chat-list" style={{ display: searchActive ? 'none' : undefined }}>{favoriteChat && (!query || chatName(favoriteChat).toLowerCase().includes(query.toLowerCase()) || chatPreview(favoriteChat.messages.at(-1)?.body).toLowerCase().includes(query.toLowerCase())) && <div className={`chat-row-wrap saved-chat-row ${activeId === favoriteChat.id ? 'is-pinned' : ''}`}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === favoriteChat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(favoriteChat.id); setActiveTab('chats'); setMobileChat(true); }}><div className="avatar saved-avatar"><BookmarkCheck size={20}/></div><div className="chat-meta"><div className="chat-top"><b>Избранное</b><time>{timeLabel(favoriteChat.messages.at(-1)?.created_at)}</time></div><div className="chat-bottom"><span>{favoriteChat.messages.length ? chatPreview(favoriteChat.messages.at(-1)?.body) : 'Сообщения самому себе'}</span></div></div></motion.button></div>}{visibleChats.map(chat => <div className={`chat-row-wrap ${pinnedChatIds.includes(chat.id) ? 'is-pinned' : ''}${(unreadCounts[chat.id] ?? 0) > 0 ? ' has-unread' : ''}`} key={chat.id}><motion.button layout whileTap={{ scale: .985 }} className={`chat-row ${activeId === chat.id ? 'chosen' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true); }}>
+        <UserAvatar className="avatar" name={chatName(chat)} avatarUrl={chatAvatarUrl(chat)}/><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b>{pinnedChatIds.includes(chat.id) && <Pin size={12} className="chat-pinned-mark"/>}<time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{showMessagePreviews ? chatPreview(chat.messages.at(-1)?.body) : chat.messages.length ? 'Новое сообщение' : 'Начни разговор'}</span>{(unreadCounts[chat.id] ?? 0) > 0 && <span className="chat-unread-badge" aria-label={`Непрочитанных сообщений: ${unreadCounts[chat.id]}`}>{(unreadCounts[chat.id] ?? 0) > 99 ? '99+' : unreadCounts[chat.id]}</span>}</div></div>
       </motion.button><div className="chat-row-actions"><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button><button className="chat-archive-button" type="button" aria-label={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} title={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} onClick={() => toggleArchivedChat(chat.id)}>{archivedChatIds.includes(chat.id) ? <ArchiveRestore size={15}/> : <Archive size={15}/>}</button>{!showArchivedChats && <select className="chat-folder-select" aria-label={`Папка чата ${chatName(chat)}`} title="Переместить в папку" value={chatFolderMap[chat.id] || 'none'} onChange={event => assignChatFolder(chat.id,event.target.value)}><option value="none">Без папки</option>{chatFolders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select>}</div></div>)}
       {!visibleChats.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : showArchivedChats ? 'Архів порожній. Архівовані чати з’являться тут.' : pinnedOnly ? 'Закріплених чатів поки немає.' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
       <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.4.0</b></span></div>
