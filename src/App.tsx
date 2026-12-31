@@ -202,6 +202,8 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [confirmationPending, setConfirmationPending] = useState(false);
@@ -378,8 +380,17 @@ export default function App() {
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
     let active = true;
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
-      if (active) setSession(next);
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      if (!active) return;
+      setSession(next);
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+        setNotice('Введи новий пароль для свого акаунта.');
+      } else if (event === 'SIGNED_OUT') {
+        setRecoveryMode(false);
+        setNewPassword('');
+        setNotice('');
+      }
     });
     void supabase.auth.getSession()
       .then(({ data: sessionData, error }) => {
@@ -1131,6 +1142,32 @@ export default function App() {
       setNotice(error
         ? authErrorMessage(error)
         : 'Якщо для цієї адреси є акаунт, лист для відновлення пароля надіслано.');
+    } catch (error) {
+      setNotice(authErrorMessage(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function updateAccountPassword(event: React.FormEvent) {
+    event.preventDefault();
+    if (!supabase || !session) return;
+    if (newPassword.length < 10) {
+      setNotice('Новий пароль має містити щонайменше 10 символів.');
+      return;
+    }
+    setAuthBusy(true);
+    setNotice('');
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setNotice(authErrorMessage(error));
+      } else {
+        setRecoveryMode(false);
+        setNewPassword('');
+        setShowPassword(false);
+        setNotice('Пароль успішно оновлено.');
+      }
     } catch (error) {
       setNotice(authErrorMessage(error));
     } finally {
@@ -2134,6 +2171,20 @@ export default function App() {
 
   if (!isSupabaseConfigured) return <div className="auth-screen"><div className="auth-card"><div className="auth-brand"><Sparkles size={30}/></div><div className="eyebrow">ZENX TECHNOLOGIES</div><h1>ZENX MESSENGER</h1><p>Хмарне підключення ще не налаштоване. Перевір змінні середовища збірки.</p></div></div>;
   if (!authReady) return <div className="auth-screen"><LoaderCircle className="spin"/></div>;
+  if (recoveryMode && session) return <div className="auth-screen">
+    <div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/>
+    <motion.form initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} className="auth-card" onSubmit={updateAccountPassword}>
+      <div className="auth-brand"><LockKeyhole size={29}/></div>
+      <div className="eyebrow">ZENX TECHNOLOGIES · ACCOUNT RECOVERY</div>
+      <h1>Створи новий пароль</h1>
+      <p className="auth-subtitle">Введи новий пароль. Він має містити щонайменше 10 символів.</p>
+      <label className="auth-field"><span>Новий пароль</span><div className="auth-input-wrap"><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Не менше 10 символів" minLength={10} required autoComplete="new-password"/><button type="button" className="password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Сховати пароль' : 'Показати пароль'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
+      {notice && <div className="auth-notice" role="status" aria-live="polite">{notice}</div>}
+      <button className="auth-submit" disabled={authBusy || newPassword.length < 10}>{authBusy ? <><LoaderCircle className="spin" size={17}/> Зачекай…</> : <>Зберегти новий пароль <ArrowRight size={17}/></>}</button>
+      <button type="button" className="auth-switch" onClick={signOut}>Скасувати та повернутися до входу</button>
+      <div className="auth-foot"><ShieldCheck size={14}/> Захищене з’єднання · ZENX MESSENGER</div>
+    </motion.form>
+  </div>;
   if (!session) return <div className="auth-screen">
     <div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/>
     <motion.form initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} className="auth-card" onSubmit={authenticate}>
