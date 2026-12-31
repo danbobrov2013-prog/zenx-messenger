@@ -1930,3 +1930,17 @@
 @media (max-width: 650px) {
   .chat-unread-badge { min-width: 20px; height: 20px; font-size: 9px; }
 }
+
+
+/* ZENX phase 9 — presence privacy and stable typing feedback */
+.presence-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 17px;
+  transition: color .16s ease, opacity .16s ease;
+}
+.presence-label.online { color: #65d6a2; }
+.theme-light .presence-label.online { color: #218b62; }
+@media (prefers-reduced-motion: reduce) {
+  .presence-label { transition: none; }
+}
