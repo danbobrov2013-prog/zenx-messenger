@@ -1869,3 +1869,26 @@
   .connection-notice.connecting .connection-dot { animation: none; }
   .load-older-messages { transition: none; }
 }
+
+
+/* ZENX phase 7 — compact delivery and read receipt states */
+.message-line .msg-time {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 13px;
+}
+.message-read-status {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted, #85899f);
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: -2px;
+  padding-right: 2px;
+  transition: color .16s ease;
+}
+.message-read-status.read { color: var(--accent, #aa92ff); }
+.theme-light .message-read-status { color: #858ba1; }
+.theme-light .message-read-status.read { color: #7254d8; }
