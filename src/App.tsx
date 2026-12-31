@@ -11,6 +11,7 @@ type Profile = { id: string; username: string; display_name: string; avatar_url:
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to_message_id?: number | null; forwarded_from_name?: string | null };
 type MessageReaction = { id: number; message_id: number; conversation_id: string; user_id: string; emoji: string };
 type MessageRead = { message_id: number; user_id: string; read_at: string };
+type PinnedMessage = { conversation_id: string; message_id: number; pinned_by: string; pinned_at: string; message?: Message | null };
 const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','🎉','🥰','😍','😘','🤔','🙏','💯','😎','🥳','🤩','🙌','🫶','🤝','😡','😴','😭','🤣'];
 const CHAT_EMOJIS = ['😀','😃','😄','😁','😆','🥹','😂','🤣','😊','😍','🥰','😘','😎','🤔','🙄','😴','😭','😡','🥳','🤩','😮','👍','👎','👏','🙌','🙏','🤝','🫶','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🔥','✨','🎉','💯','🚀','🌷','☕','❄️','🤗'];
 type SavedMessage = { id: string; message_id: number; created_at: string; message: Message };
@@ -237,6 +238,10 @@ export default function App() {
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
   const [messageReads, setMessageReads] = useState<MessageRead[]>([]);
+  const [pinnedMessages, setPinnedMessages] = useState<PinnedMessage[]>([]);
+  const [pinBusyMessageId, setPinBusyMessageId] = useState<number | null>(null);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const unreadRefreshRequestRef = useRef(0);
   const [reactionPickerFor, setReactionPickerFor] = useState<number | null>(null);
@@ -1007,6 +1012,10 @@ export default function App() {
 
   const favoriteChat = chats.find(chat => chat.kind === 'saved') ?? null;
   const current = chats.find(chat => chat.id === activeId) ?? null;
+  const currentMessages = current
+    ? current.messages.filter(message => !chatSearchQuery.trim() || message.body.toLocaleLowerCase().includes(chatSearchQuery.trim().toLocaleLowerCase()))
+    : [];
+  const canManagePinnedMessages = current?.kind === 'direct' || (current?.kind === 'group' && ['owner', 'admin'].includes(current.memberRoles?.[session?.user.id ?? ''] ?? ''));
 
   const loadOlderMessages = useCallback(async () => {
     const chat = current;
@@ -1171,6 +1180,45 @@ export default function App() {
       .subscribe();
     return () => { alive = false; void client.removeChannel(channel); };
   }, [session?.user.id, activeTab, current?.id, current?.messages.length, current?.kind, refreshUnreadCounts]);
+
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    const conversationId = current?.id && current.kind !== 'saved' ? current.id : null;
+    if (!client || !userId || !conversationId) { setPinnedMessages([]); return; }
+    let alive = true;
+    const refresh = async () => {
+      const { data: pins, error: pinsError } = await client.from('pinned_messages')
+        .select('conversation_id,message_id,pinned_by,pinned_at')
+        .eq('conversation_id', conversationId)
+        .order('pinned_at', { ascending: false })
+        .limit(10);
+      if (!alive) return;
+      if (pinsError) {
+        console.warn('ZENX pinned messages are unavailable. Apply migration 0022_pinned_messages.sql:', pinsError);
+        setPinnedMessages([]);
+        return;
+      }
+      if (!pins?.length) { setPinnedMessages([]); return; }
+      const { data: messages, error: messagesError } = await client.from('messages')
+        .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
+        .eq('conversation_id', conversationId)
+        .in('id', pins.map(pin => pin.message_id));
+      if (!alive) return;
+      if (messagesError) {
+        console.warn('ZENX pinned message details could not be loaded:', messagesError);
+        setPinnedMessages(pins as PinnedMessage[]);
+        return;
+      }
+      const byId = new Map((messages ?? []).map(message => [message.id, message as Message]));
+      setPinnedMessages((pins as PinnedMessage[]).map(pin => ({ ...pin, message: byId.get(pin.message_id) ?? null })));
+    };
+    void refresh();
+    const channel = client.channel(`zenx-pinned-${conversationId}-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pinned_messages', filter: `conversation_id=eq.${conversationId}` }, () => { void refresh(); })
+      .subscribe();
+    return () => { alive = false; void client.removeChannel(channel); };
+  }, [session?.user.id, current?.id, current?.kind]);
 
   useEffect(() => {
     const client = supabase;
@@ -1740,6 +1788,40 @@ export default function App() {
     };
     return byExtension[extension] ?? '';
   };
+
+  async function togglePinnedMessage(message: Message) {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId || !canManagePinnedMessages || pinBusyMessageId !== null) return;
+    const alreadyPinned = pinnedMessages.some(pin => pin.message_id === message.id);
+    setPinBusyMessageId(message.id);
+    setNotice('');
+    try {
+      const { error } = await client.rpc(alreadyPinned ? 'unpin_conversation_message' : 'pin_conversation_message', {
+        p_conversation_id: message.conversation_id,
+        p_message_id: message.id,
+      });
+      if (error) throw error;
+      setPinnedMessages(existing => alreadyPinned
+        ? existing.filter(pin => pin.message_id !== message.id)
+        : [{ conversation_id: message.conversation_id, message_id: message.id, pinned_by: userId, pinned_at: new Date().toISOString(), message }, ...existing].slice(0, 10));
+      setNotice(alreadyPinned ? 'Сообщение откреплено.' : 'Сообщение закреплено для участников чата.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Не удалось изменить закреплённые сообщения.');
+    } finally {
+      setPinBusyMessageId(null);
+    }
+  }
+
+  function openPinnedMessage(pin: PinnedMessage) {
+    const target = pin.message;
+    if (!target || !current) return;
+    setChats(existing => existing.map(chat => chat.id === target.conversation_id && !chat.messages.some(item => item.id === target.id)
+      ? { ...chat, messages: [...chat.messages, target].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.id - b.id) }
+      : chat));
+    setChatSearchQuery('');
+    setJumpMessageId(target.id);
+  }
 
   async function toggleFavorite(message: Message) {
     const client = supabase;
@@ -2656,14 +2738,14 @@ export default function App() {
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
-        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind === 'group' ? <button className="icon-btn" onClick={openGroupManagement} aria-label="Управление группой" title="Управление группой"><Users/></button> : current.kind === 'direct' && <button className="icon-btn" onClick={openPeople} aria-label="Контакты"><Users/></button>}</div></header>
-        <div className="messages" ref={messagesScrollRef}><div className="date-pill">{current.kind === 'saved' ? 'ЛИЧНЫЙ ЧАТ · ТОЛЬКО ТЫ' : 'ZENX MESSENGER'}</div>{realtimeStatus !== 'connected' && <div className={`connection-notice ${realtimeStatus}`} role="status"><span className="connection-dot"/>{realtimeStatus === 'disconnected' ? 'Соединение потеряно · переподключаемся…' : 'Подключение к чату…'}</div>}{historyHasMore[current.id] && <button type="button" className="load-older-messages" onClick={() => void loadOlderMessages()} disabled={historyBusyId === current.id}>{historyBusyId === current.id ? <><LoaderCircle size={14} className="spin"/> Загружаем историю…</> : 'Показать более ранние сообщения'}</button>}<AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
+        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind !== 'saved' && <button className="icon-btn" onClick={() => { setChatSearchOpen(value => !value); setChatSearchQuery(''); }} aria-label="Поиск в чате" title="Поиск в чате"><Search size={17}/></button>}{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind === 'group' ? <button className="icon-btn" onClick={openGroupManagement} aria-label="Управление группой" title="Управление группой"><Users/></button> : current.kind === 'direct' && <button className="icon-btn" onClick={openPeople} aria-label="Контакты"><Users/></button>}</div></header>
+        <div className="messages" ref={messagesScrollRef}><div className="date-pill">{current.kind === 'saved' ? 'ЛИЧНЫЙ ЧАТ · ТОЛЬКО ТЫ' : 'ZENX MESSENGER'}</div>{chatSearchOpen && current.kind !== 'saved' && <div className="chat-local-search"><Search size={15}/><input autoFocus value={chatSearchQuery} onChange={event => setChatSearchQuery(event.target.value)} placeholder="Поиск в этом чате…" aria-label="Поиск по сообщениям открытого чата"/><span>{chatSearchQuery.trim() ? `${currentMessages.length} / ${current.messages.length}` : `${current.messages.length} сообщений`}</span><button type="button" onClick={() => { setChatSearchQuery(''); setChatSearchOpen(false); }} aria-label="Закрыть поиск"><X size={14}/></button></div>}{pinnedMessages.length > 0 && pinnedMessages[0].message && <button type="button" className="pinned-message-banner" onClick={() => openPinnedMessage(pinnedMessages[0])}><span className="pinned-message-icon"><Pin size={14}/></span><span className="pinned-message-copy"><b>Закреплённое сообщение</b><small>{chatPreview(pinnedMessages[0].message?.body)}</small></span><ChevronRight size={15}/></button>}{realtimeStatus !== 'connected' && <div className={`connection-notice ${realtimeStatus}`} role="status"><span className="connection-dot"/>{realtimeStatus === 'disconnected' ? 'Соединение потеряно · переподключаемся…' : 'Подключение к чату…'}</div>}{historyHasMore[current.id] && <button type="button" className="load-older-messages" onClick={() => void loadOlderMessages()} disabled={historyBusyId === current.id}>{historyBusyId === current.id ? <><LoaderCircle size={14} className="spin"/> Загружаем историю…</> : 'Показать более ранние сообщения'}</button>}<AnimatePresence initial={false}>{currentMessages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
             {message.forwarded_from_name && <div className="forwarded-label"><Forward size={12}/><span>Переслано от <b>{message.forwarded_from_name}</b></span></div>}
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
-            {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{(() => { const gift = parseGiftMessage(message.body); if (!gift) return <MediaMessage body={message.body}/>; const item = giftCatalog.find(entry => entry.code === gift.gift_code) ?? {code:gift.gift_code,title:gift.gift_title,emoji:'🎁',price:0}; return <div className="gift-message-card"><div className="gift-message-sheen"/><div className="gift-message-art"><Gift3D item={item} reducedMotion={reducedMotion}/></div><div className="gift-message-copy"><span className="gift-message-kicker">ZENX GIFT · ПОДАРОК</span><b>{gift.gift_title}</b>{gift.note && <p>{gift.note}</p>}</div><span className="gift-message-spark">✦</span></div>; })()}<div className="message-tools"><button type="button" onClick={() => setForwardingMessage(message)} aria-label="Переслать" title="Переслать"><Forward size={13}/></button><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button><button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>{message.sender_id === session.user.id && !message.body.startsWith('ZENX_GIFT:') && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
+            {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{(() => { const gift = parseGiftMessage(message.body); if (!gift) return <MediaMessage body={message.body}/>; const item = giftCatalog.find(entry => entry.code === gift.gift_code) ?? {code:gift.gift_code,title:gift.gift_title,emoji:'🎁',price:0}; return <div className="gift-message-card"><div className="gift-message-sheen"/><div className="gift-message-art"><Gift3D item={item} reducedMotion={reducedMotion}/></div><div className="gift-message-copy"><span className="gift-message-kicker">ZENX GIFT · ПОДАРОК</span><b>{gift.gift_title}</b>{gift.note && <p>{gift.note}</p>}</div><span className="gift-message-spark">✦</span></div>; })()}<div className="message-tools">{canManagePinnedMessages && <button type="button" disabled={pinBusyMessageId === message.id} onClick={() => void togglePinnedMessage(message)} aria-label={pinnedMessages.some(pin => pin.message_id === message.id) ? 'Открепить сообщение' : 'Закрепить сообщение'} title={pinnedMessages.some(pin => pin.message_id === message.id) ? 'Открепить сообщение' : 'Закрепить сообщение'}>{pinnedMessages.some(pin => pin.message_id === message.id) ? <PinOff size={13}/> : <Pin size={13}/>}</button>}<button type="button" onClick={() => setForwardingMessage(message)} aria-label="Переслать" title="Переслать"><Forward size={13}/></button><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button><button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>{message.sender_id === session.user.id && !message.body.startsWith('ZENX_GIFT:') && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
             <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>
             {<div className="msg-time">{showTimestamps && timeLabel(message.created_at)} {message.sender_id === session.user.id && <span className={messageReads.some(read => read.message_id === message.id && read.user_id !== session.user.id) ? 'message-read-status read' : 'message-read-status'} title={messageReads.some(read => read.message_id === message.id && read.user_id !== session.user.id) ? 'Прочитано' : 'Отправлено'}>{messageReads.some(read => read.message_id === message.id && read.user_id !== session.user.id) ? '✓✓' : '✓'}</span>}</div>}
-          </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
+          </div></motion.div>)}</AnimatePresence>{!currentMessages.length && <div className="empty-state">{chatSearchQuery.trim() ? 'Совпадений не найдено в загруженных сообщениях этого чата.' : current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
           {circleReview && <section className="circle-review-panel circle-review-overlay" role="dialog" aria-modal="true" aria-label="Предпросмотр видеокружка">
             <div className="circle-review-heading"><span>Проверь видеокружок</span><small>{String(Math.floor(circleReview.duration / 60000)).padStart(2, '0')}:{String(Math.floor(circleReview.duration / 1000) % 60).padStart(2, '0')}</small></div>
             <div className="circle-review-stage circle-review-stage-large">
