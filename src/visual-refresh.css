@@ -2023,3 +2023,78 @@
   .group-rename-form { margin-inline: 12px; }
   .group-management-actions { padding-inline: 12px; }
 }
+
+
+/* ZENX phase 11 — in-chat search and shared pinned messages */
+.chat-local-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin: 0 0 9px;
+  padding: 8px 11px;
+  border: 1px solid var(--accent-border, #a58bff55);
+  border-radius: 13px;
+  background: var(--surface-raised, #ffffff09);
+  color: var(--muted, #a0a3b9);
+}
+.chat-local-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text, #f1efff);
+  font: inherit;
+  font-size: 11px;
+}
+.chat-local-search > span { flex: none; font-size: 9px; font-weight: 800; white-space: nowrap; }
+.chat-local-search > button {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: #ffffff0b;
+  color: var(--muted, #a0a3b9);
+  cursor: pointer;
+}
+.pinned-message-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-border, #a58bff55);
+  border-radius: 13px;
+  background: linear-gradient(100deg, var(--accent-soft, #9b83ff18), #ffffff05);
+  color: var(--text, #f1efff);
+  text-align: left;
+  cursor: pointer;
+}
+.pinned-message-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--accent-soft, #9b83ff22);
+  color: var(--accent, #b5a0ff);
+}
+.pinned-message-copy { display: grid; gap: 3px; flex: 1 1 auto; min-width: 0; }
+.pinned-message-copy b { font-size: 10px; font-weight: 850; }
+.pinned-message-copy small { overflow: hidden; color: var(--muted, #a0a3b9); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.pinned-message-banner > svg:last-child { flex: none; color: var(--muted, #a0a3b9); }
+.theme-light .chat-local-search { background: #fff; border-color: #d9d4f5; }
+.theme-light .chat-local-search input { color: #24243a; }
+.theme-light .pinned-message-banner { background: linear-gradient(100deg, #f1edff, #fff); color: #24243a; border-color: #dcd5f8; }
+@media (max-width: 650px) {
+  .chat-local-search { margin-bottom: 7px; padding: 7px 9px; }
+  .pinned-message-banner { padding: 8px 10px; }
+}
