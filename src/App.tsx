@@ -30,6 +30,7 @@ const parseGiftMessage = (body: string): GiftMessagePayload | null => {
     return value as GiftMessagePayload;
   } catch { return null; }
 };
+const CHAT_MESSAGE_PAGE_SIZE = 60;
 const giftFallback: GiftItem[] = [{code:'spark',title:'Іскра',emoji:'✨',price:5},{code:'heart',title:'Серце',emoji:'💜',price:10},{code:'flower',title:'Квітка',emoji:'🌷',price:15},{code:'star',title:'Зірка',emoji:'⭐',price:20},{code:'rocket',title:'Ракета',emoji:'🚀',price:35},{code:'crown',title:'Корона',emoji:'👑',price:50}];
 
 
@@ -213,6 +214,11 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [chats, setChats] = useState<Chat[]>([]);
+  const [historyHasMore, setHistoryHasMore] = useState<Record<string, boolean>>({});
+  const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const historyScrollRestoreRef = useRef<{ chatId: string; scrollHeight: number; scrollTop: number } | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting');
   const [savedMessages, setSavedMessages] = useState<SavedMessage[]>([]);
   const [privateNotes, setPrivateNotes] = useState<PrivateNote[]>([]);
   const [noteDraft, setNoteDraft] = useState('');
@@ -420,14 +426,25 @@ export default function App() {
     if (favoriteError) setNotice(favoriteError.message);
     const { data, error } = await supabase.from('conversations')
       .select('id,kind,title,created_at,conversation_members(user_id,profiles(id,username,display_name,avatar_url)),messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name)')
-      .order('created_at', { ascending: false });
-    if (error) setNotice(error.message);
-    else {
-      const mapped = (data ?? []).map((row: any) => ({
-        id: row.id, kind: row.kind, title: row.title, created_at: row.created_at,
-        members: (row.conversation_members ?? []).map((m: any) => m.profiles).filter(Boolean),
-        messages: (row.messages ?? []).sort((a: Message, b: Message) => a.created_at.localeCompare(b.created_at)).slice(-100),
-      })) as Chat[];
+      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false, referencedTable: 'messages' })
+      .order('id', { ascending: false, referencedTable: 'messages' })
+      .limit(CHAT_MESSAGE_PAGE_SIZE, { referencedTable: 'messages' });
+    if (error) {
+      setNotice(error.message);
+    } else {
+      const nextHistory: Record<string, boolean> = {};
+      const mapped = (data ?? []).map((row: any) => {
+        const recent = (row.messages ?? []) as Message[];
+        nextHistory[row.id] = recent.length === CHAT_MESSAGE_PAGE_SIZE;
+        return {
+          id: row.id, kind: row.kind, title: row.title, created_at: row.created_at,
+          members: (row.conversation_members ?? []).map((m: any) => m.profiles).filter(Boolean),
+          messages: recent.sort((a: Message, b: Message) =>
+            a.created_at.localeCompare(b.created_at) || a.id - b.id),
+        };
+      }) as Chat[];
+      setHistoryHasMore(nextHistory);
       setChats(mapped);
       const saved = mapped.find(chat => chat.kind === 'saved');
       setActiveId(current => current && mapped.some(chat => chat.id === current)
@@ -437,7 +454,19 @@ export default function App() {
     setBusy(false);
   }, [session?.user?.id]);
 
-  useEffect(() => { if (session) loadChats(); else { setChats([]); setActiveId(null); setSavedMessages([]); } }, [session, loadChats]);
+  useEffect(() => {
+    if (session) {
+      loadChats();
+    } else {
+      setChats([]);
+      setActiveId(null);
+      setSavedMessages([]);
+      setHistoryHasMore({});
+      setHistoryBusyId(null);
+      historyScrollRestoreRef.current = null;
+      setRealtimeStatus('connecting');
+    }
+  }, [session, loadChats]);
 
   useEffect(() => {
     if (!supabase || !session?.user.id) { setSavedMessages([]); return; }
@@ -738,11 +767,51 @@ export default function App() {
     const client = supabase;
     const userId = session?.user?.id;
     if (!client || !userId) return;
+
+    let alive = true;
+    const syncActiveChat = async () => {
+      const conversationId = activeId;
+      if (!conversationId) return;
+      const { data, error } = await client.from('messages')
+        .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
+        .eq('conversation_id', conversationId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(CHAT_MESSAGE_PAGE_SIZE);
+      if (!alive || error || !data) return;
+      const recent = (data as Message[]).reverse();
+      if (recent.length < CHAT_MESSAGE_PAGE_SIZE) {
+        setHistoryHasMore(existing => ({ ...existing, [conversationId]: false }));
+      }
+      setChats(existing => existing.map(chat => {
+        if (chat.id !== conversationId) return chat;
+        const merged = new Map(chat.messages.map(message => [message.id, message]));
+        for (const message of recent) merged.set(message.id, message);
+        return {
+          ...chat,
+          messages: [...merged.values()].sort((a, b) =>
+            a.created_at.localeCompare(b.created_at) || a.id - b.id),
+        };
+      }));
+    };
+
     const channel = client.channel('zenx-live-messages')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, payload => {
+        if (payload.eventType === 'DELETE') {
+          const old = payload.old as { id?: number };
+          if (typeof old?.id !== 'number') return;
+          setChats(existing => existing.map(chat => ({
+            ...chat,
+            messages: chat.messages.filter(message => message.id !== old.id),
+          })));
+          return;
+        }
+
         const next = payload.new as Message;
-        if (!next?.conversation_id) return;
+        if (!next?.conversation_id || typeof next.id !== 'number') return;
+
         if (
+          payload.eventType === 'INSERT' &&
           notificationsEnabled &&
           document.hidden &&
           next.sender_id !== userId &&
@@ -763,15 +832,45 @@ export default function App() {
             console.warn('ZENX notification failed:', error);
           }
         }
-        setChats(current => current.map(chat => {
+
+        setChats(existing => existing.map(chat => {
           if (chat.id !== next.conversation_id) return chat;
-          if (chat.messages.some(message => message.id === next.id)) return chat;
-          return { ...chat, messages: [...chat.messages, next] };
+          const found = chat.messages.some(message => message.id === next.id);
+          if (payload.eventType === 'UPDATE') {
+            return found
+              ? { ...chat, messages: chat.messages.map(message => message.id === next.id ? next : message) }
+              : chat;
+          }
+          if (found) return chat;
+          return {
+            ...chat,
+            messages: [...chat.messages, next].sort((a, b) =>
+              a.created_at.localeCompare(b.created_at) || a.id - b.id),
+          };
         }));
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members', filter: `user_id=eq.${userId}` }, () => loadChats())
-      .subscribe();
-    return () => { void client.removeChannel(channel); };
+      .subscribe(status => {
+        if (!alive) return;
+        if (status === 'SUBSCRIBED') {
+          setRealtimeStatus('connected');
+          void syncActiveChat();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          setRealtimeStatus('disconnected');
+        }
+      });
+
+    const handleOffline = () => { if (alive) setRealtimeStatus('disconnected'); };
+    const handleOnline = () => { if (alive) setRealtimeStatus('connecting'); };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      alive = false;
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+      void client.removeChannel(channel);
+    };
   }, [session?.user?.id, loadChats, notificationsEnabled, activeId, showMessagePreviews]);
 
   useEffect(() => {
@@ -800,6 +899,76 @@ export default function App() {
 
   const favoriteChat = chats.find(chat => chat.kind === 'saved') ?? null;
   const current = chats.find(chat => chat.id === activeId) ?? null;
+
+  const loadOlderMessages = useCallback(async () => {
+    const chat = current;
+    if (!supabase || !chat || historyBusyId === chat.id || !historyHasMore[chat.id]) return;
+    const oldest = chat.messages[0];
+    if (!oldest) {
+      setHistoryHasMore(existing => ({ ...existing, [chat.id]: false }));
+      return;
+    }
+
+    const scrollNode = messagesScrollRef.current;
+    if (scrollNode) {
+      historyScrollRestoreRef.current = {
+        chatId: chat.id,
+        scrollHeight: scrollNode.scrollHeight,
+        scrollTop: scrollNode.scrollTop,
+      };
+    }
+    setHistoryBusyId(chat.id);
+
+    try {
+      const cursor = `created_at.lt.${oldest.created_at},and(created_at.eq.${oldest.created_at},id.lt.${oldest.id})`;
+      const { data, error } = await supabase.from('messages')
+        .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
+        .eq('conversation_id', chat.id)
+        .or(cursor)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(CHAT_MESSAGE_PAGE_SIZE);
+
+      if (error) throw error;
+      const older = ((data ?? []) as Message[]).reverse();
+      setHistoryHasMore(existing => ({ ...existing, [chat.id]: older.length === CHAT_MESSAGE_PAGE_SIZE }));
+      if (older.length) {
+        setChats(existing => existing.map(item => {
+          if (item.id !== chat.id) return item;
+          const merged = new Map(older.map(message => [message.id, message]));
+          for (const message of item.messages) merged.set(message.id, message);
+          return {
+            ...item,
+            messages: [...merged.values()].sort((a, b) =>
+              a.created_at.localeCompare(b.created_at) || a.id - b.id),
+          };
+        }));
+      } else {
+        historyScrollRestoreRef.current = null;
+      }
+    } catch (error) {
+      historyScrollRestoreRef.current = null;
+      setNotice(error instanceof Error ? error.message : 'Не удалось загрузить старые сообщения.');
+    } finally {
+      setHistoryBusyId(existing => existing === chat.id ? null : existing);
+    }
+  }, [current, historyBusyId, historyHasMore]);
+
+  useEffect(() => {
+    const restore = historyScrollRestoreRef.current;
+    if (!restore) return;
+    if (restore.chatId !== current?.id) {
+      historyScrollRestoreRef.current = null;
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      if (historyScrollRestoreRef.current !== restore) return;
+      const node = messagesScrollRef.current;
+      if (node) node.scrollTop = restore.scrollTop + (node.scrollHeight - restore.scrollHeight);
+      historyScrollRestoreRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [current?.id, current?.messages.length]);
   useEffect(() => {
     const userId = session?.user.id;
     if (!userId) { setRecentCalls([]); setRecentCallsOwner(null); return; }
@@ -2231,7 +2400,7 @@ export default function App() {
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
         <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? !showOnlineStatus ? 'Статус скрыт настройками' : showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
-        <div className="messages"><div className="date-pill">{current.kind === 'saved' ? 'ЛИЧНЫЙ ЧАТ · ТОЛЬКО ТЫ' : 'ZENX MESSENGER'}</div><AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
+        <div className="messages" ref={messagesScrollRef}><div className="date-pill">{current.kind === 'saved' ? 'ЛИЧНЫЙ ЧАТ · ТОЛЬКО ТЫ' : 'ZENX MESSENGER'}</div>{realtimeStatus !== 'connected' && <div className={`connection-notice ${realtimeStatus}`} role="status"><span className="connection-dot"/>{realtimeStatus === 'disconnected' ? 'Соединение потеряно · переподключаемся…' : 'Подключение к чату…'}</div>}{historyHasMore[current.id] && <button type="button" className="load-older-messages" onClick={() => void loadOlderMessages()} disabled={historyBusyId === current.id}>{historyBusyId === current.id ? <><LoaderCircle size={14} className="spin"/> Загружаем историю…</> : 'Показать более ранние сообщения'}</button>}<AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
             {message.forwarded_from_name && <div className="forwarded-label"><Forward size={12}/><span>Переслано от <b>{message.forwarded_from_name}</b></span></div>}
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
             {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{(() => { const gift = parseGiftMessage(message.body); if (!gift) return <MediaMessage body={message.body}/>; const item = giftCatalog.find(entry => entry.code === gift.gift_code) ?? {code:gift.gift_code,title:gift.gift_title,emoji:'🎁',price:0}; return <div className="gift-message-card"><div className="gift-message-sheen"/><div className="gift-message-art"><Gift3D item={item} reducedMotion={reducedMotion}/></div><div className="gift-message-copy"><span className="gift-message-kicker">ZENX GIFT · ПОДАРОК</span><b>{gift.gift_title}</b>{gift.note && <p>{gift.note}</p>}</div><span className="gift-message-spark">✦</span></div>; })()}<div className="message-tools"><button type="button" onClick={() => setForwardingMessage(message)} aria-label="Переслать" title="Переслать"><Forward size={13}/></button><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button><button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>{message.sender_id === session.user.id && !message.body.startsWith('ZENX_GIFT:') && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
