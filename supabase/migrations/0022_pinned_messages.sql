@@ -22,6 +22,7 @@ create policy "Conversation members can view pinned messages"
 on public.pinned_messages for select to authenticated
 using (public.is_conversation_member(conversation_id));
 
+revoke all on table public.pinned_messages from public, anon, authenticated;
 grant select on public.pinned_messages to authenticated;
 
 create or replace function public.pin_conversation_message(
