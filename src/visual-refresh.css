@@ -1892,3 +1892,41 @@
 .message-read-status.read { color: var(--accent, #aa92ff); }
 .theme-light .message-read-status { color: #858ba1; }
 .theme-light .message-read-status.read { color: #7254d8; }
+
+
+/* ZENX phase 8 — per-chat unread counters */
+.chat-row-wrap.has-unread .chat-top b {
+  color: var(--text, #f1efff);
+  font-weight: 850;
+}
+.chat-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-bottom > span:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.chat-unread-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent, #9275ff);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 3px 12px #0003;
+}
+.theme-light .chat-row-wrap.has-unread .chat-top b { color: #25233a; }
+.theme-light .chat-unread-badge { background: #7355d6; color: #fff; }
+@media (max-width: 650px) {
+  .chat-unread-badge { min-width: 20px; height: 20px; font-size: 9px; }
+}
