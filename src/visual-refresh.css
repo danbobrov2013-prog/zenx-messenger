@@ -1727,3 +1727,57 @@
     transition: none !important;
   }
 }
+
+
+/* ZENX visual refresh — phase 5: lazy media and resilient loading */
+.media-message {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  contain: layout style;
+}
+.media-message > .media-loading {
+  min-height: 38px;
+  padding: 5px 8px;
+  color: var(--muted, #a0a3b9);
+}
+.media-message > .media-error {
+  display: inline-flex;
+  max-width: min(100%, 280px);
+  padding: 7px 9px;
+  border: 1px solid #e28b9a36;
+  border-radius: 10px;
+  background: #e28b9a0d;
+  color: #e6a1ad;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.media-retry {
+  min-height: 29px;
+  margin: 5px 0 0 7px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-border, #a58bff66);
+  border-radius: 9px;
+  background: var(--accent-soft, #9b83ff1c);
+  color: var(--accent, #b5a0ff);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background .15s ease, transform .15s ease;
+}
+.media-retry:hover { background: #9b83ff32; }
+.media-retry:active { transform: scale(.96); }
+.media-message .media-image-link,
+.media-message .media-video,
+.media-message .video-circle-player { max-width: 100%; }
+.theme-light .media-message > .media-error {
+  background: #fff4f5;
+  color: #a44355;
+  border-color: #e8aab4;
+}
+.theme-light .media-retry { background: #f2efff; }
+@media (max-width: 650px) {
+  .media-message > .media-loading { min-height: 34px; font-size: 10px; }
+  .media-retry { min-height: 32px; }
+}
