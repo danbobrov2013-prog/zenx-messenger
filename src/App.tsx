@@ -10,6 +10,7 @@ import { useWebRTCCall } from './useWebRTCCall';
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to_message_id?: number | null; forwarded_from_name?: string | null };
 type MessageReaction = { id: number; message_id: number; conversation_id: string; user_id: string; emoji: string };
+type MessageRead = { message_id: number; user_id: string; read_at: string };
 const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','🎉','🥰','😍','😘','🤔','🙏','💯','😎','🥳','🤩','🙌','🫶','🤝','😡','😴','😭','🤣'];
 const CHAT_EMOJIS = ['😀','😃','😄','😁','😆','🥹','😂','🤣','😊','😍','🥰','😘','😎','🤔','🙄','😴','😭','😡','🥳','🤩','😮','👍','👎','👏','🙌','🙏','🤝','🫶','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🔥','✨','🎉','💯','🚀','🌷','☕','❄️','🤗'];
 type SavedMessage = { id: string; message_id: number; created_at: string; message: Message };
@@ -234,6 +235,7 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
+  const [messageReads, setMessageReads] = useState<MessageRead[]>([]);
   const [reactionPickerFor, setReactionPickerFor] = useState<number | null>(null);
   const [reactionBusyKey, setReactionBusyKey] = useState<string | null>(null);
   const [peerOnline, setPeerOnline] = useState(false);
@@ -1030,6 +1032,40 @@ export default function App() {
     if (activeId && session?.user.id) setDraft(localStorage.getItem(`zenx-chat-draft:${session.user.id}:${activeId}`) ?? '');
     else setDraft('');
   }, [activeId, session?.user.id]);
+
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    const conversationId = activeTab === 'chats' && current?.kind !== 'saved' ? current?.id ?? null : null;
+    if (!client || !userId || !conversationId) {
+      setMessageReads([]);
+      return;
+    }
+    let alive = true;
+    const refreshReads = async () => {
+      const { data, error } = await client.from('message_reads')
+        .select('message_id,user_id,read_at')
+        .eq('conversation_id', conversationId);
+      if (alive && !error) setMessageReads((data ?? []) as MessageRead[]);
+    };
+    const markVisibleMessagesRead = async () => {
+      const unread = current?.messages.filter(message => message.sender_id !== userId) ?? [];
+      if (unread.length) {
+        const rows = unread.map(message => ({
+          message_id: message.id,
+          conversation_id: conversationId,
+          user_id: userId,
+        }));
+        await client.from('message_reads').upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true });
+      }
+    };
+    void refreshReads();
+    void markVisibleMessagesRead();
+    const channel = client.channel(`zenx-reads-${conversationId}-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reads', filter: `conversation_id=eq.${conversationId}` }, () => { void refreshReads(); })
+      .subscribe();
+    return () => { alive = false; void client.removeChannel(channel); };
+  }, [session?.user.id, activeTab, current?.id, current?.messages.length, current?.kind]);
 
   useEffect(() => {
     const client = supabase;
@@ -2405,7 +2441,7 @@ export default function App() {
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
             {editingMessageId === message.id ? <form className="message-edit-form" onSubmit={saveEditedMessage}><input autoFocus value={editingMessageBody} onChange={e => setEditingMessageBody(e.target.value)} maxLength={10000}/><div className="message-edit-actions"><button type="submit" disabled={messageActionBusy || !editingMessageBody.trim()} aria-label="Зберегти"><Check size={14}/></button><button type="button" onClick={() => {setEditingMessageId(null);setEditingMessageBody('');}} aria-label="Скасувати"><X size={14}/></button></div></form> : <>{(() => { const gift = parseGiftMessage(message.body); if (!gift) return <MediaMessage body={message.body}/>; const item = giftCatalog.find(entry => entry.code === gift.gift_code) ?? {code:gift.gift_code,title:gift.gift_title,emoji:'🎁',price:0}; return <div className="gift-message-card"><div className="gift-message-sheen"/><div className="gift-message-art"><Gift3D item={item} reducedMotion={reducedMotion}/></div><div className="gift-message-copy"><span className="gift-message-kicker">ZENX GIFT · ПОДАРОК</span><b>{gift.gift_title}</b>{gift.note && <p>{gift.note}</p>}</div><span className="gift-message-spark">✦</span></div>; })()}<div className="message-tools"><button type="button" onClick={() => setForwardingMessage(message)} aria-label="Переслать" title="Переслать"><Forward size={13}/></button><button type="button" disabled={favoriteBusyId === message.id} onClick={() => void toggleFavorite(message)} aria-label={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'} title={savedMessages.some(saved => saved.message_id === message.id) ? 'Прибрати з обраного' : 'Зберегти в обране'}>{savedMessages.some(saved => saved.message_id === message.id) ? <BookmarkCheck size={13}/> : <Bookmark size={13}/>}</button><button type="button" onClick={() => setReplyTarget(message)} aria-label="Ответить" title="Ответить"><Reply size={13}/></button>{message.sender_id === session.user.id && !message.body.startsWith('ZENX_GIFT:') && <><button type="button" disabled={messageActionBusy} onClick={() => {setEditingMessageId(message.id);setEditingMessageBody(message.body);}} aria-label="Редагувати"><Pencil size={12}/></button><button type="button" disabled={messageActionBusy} onClick={() => void deleteMessage(message.id)} aria-label="Видалити"><Trash2 size={12}/></button></>}</div></>}
             <div className="message-reactions">{REACTION_CHOICES.filter(emoji => messageReactions.some(item => item.message_id === message.id && item.emoji === emoji)).map(emoji => { const count = messageReactions.filter(item => item.message_id === message.id && item.emoji === emoji).length; const mine = messageReactions.some(item => item.message_id === message.id && item.user_id === session.user.id && item.emoji === emoji); return <button key={emoji} type="button" className={mine ? 'reaction-chip mine' : 'reaction-chip'} disabled={reactionBusyKey !== null} onClick={() => void toggleReaction(message, emoji)}><span>{emoji}</span><small>{count}</small></button>; })}<button type="button" className="reaction-add" aria-label="Добавить реакцию" title="Добавить реакцию" onClick={() => setReactionPickerFor(reactionPickerFor === message.id ? null : message.id)}><SmilePlus size={14}/></button>{reactionPickerFor === message.id && <div className="reaction-picker">{REACTION_CHOICES.map(emoji => <button key={emoji} type="button" disabled={reactionBusyKey !== null} onClick={() => { setReactionPickerFor(null); void toggleReaction(message, emoji); }}>{emoji}</button>)}</div>}</div>
-            {showTimestamps && <div className="msg-time">{timeLabel(message.created_at)} {message.sender_id === session.user.id ? '✓✓' : ''}</div>}
+            {<div className="msg-time">{showTimestamps && timeLabel(message.created_at)} {message.sender_id === session.user.id && <span className={messageReads.some(read => read.message_id === message.id && read.user_id !== session.user.id) ? 'message-read-status read' : 'message-read-status'} title={messageReads.some(read => read.message_id === message.id && read.user_id !== session.user.id) ? 'Прочитано' : 'Отправлено'}>{messageReads.some(read => read.message_id === message.id && read.user_id !== session.user.id) ? '✓✓' : '✓'}</span>}</div>}
           </div></motion.div>)}</AnimatePresence>{!current.messages.length && <div className="empty-state">{current.kind === 'saved' ? 'Зберігай важливі повідомлення — вони з’являтимуться тут.' : 'Це початок вашої розмови. Напиши перше повідомлення.'}</div>}</div><div className="composer-wrap">
           {circleReview && <section className="circle-review-panel circle-review-overlay" role="dialog" aria-modal="true" aria-label="Предпросмотр видеокружка">
             <div className="circle-review-heading"><span>Проверь видеокружок</span><small>{String(Math.floor(circleReview.duration / 60000)).padStart(2, '0')}:{String(Math.floor(circleReview.duration / 1000) % 60).padStart(2, '0')}</small></div>
