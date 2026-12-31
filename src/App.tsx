@@ -232,6 +232,7 @@ export default function App() {
   const [searchResults, setSearchResults] = useState<Message[]>([]);
   const [searchActive, setSearchActive] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
+  const searchRequestIdRef = useRef(0);
   const [draft, setDraft] = useState('');
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
@@ -241,7 +242,9 @@ export default function App() {
   const [reactionBusyKey, setReactionBusyKey] = useState<string | null>(null);
   const [peerOnline, setPeerOnline] = useState(false);
   const [peerTyping, setPeerTyping] = useState(false);
+  const [shareTypingStatus, setShareTypingStatus] = useState(() => localStorage.getItem('zenx-share-typing') !== 'off');
   const typingTimeoutRef = useRef<number | null>(null);
+  const peerTypingTimeoutRef = useRef<number | null>(null);
   const typingChannelRef = useRef<any>(null);
   const [people, setPeople] = useState<Profile[]>([]);
   const [showPeople, setShowPeople] = useState(false);
@@ -774,7 +777,32 @@ export default function App() {
     setShowOnlineStatus(value => { localStorage.setItem('zenx-online-status', value ? 'off' : 'on'); return !value; });
   }
   function toggleTypingStatus() {
-    setShowTypingStatus(value => { localStorage.setItem('zenx-typing-status', value ? 'off' : 'on'); return !value; });
+    const next = !showTypingStatus;
+    localStorage.setItem('zenx-typing-status', next ? 'on' : 'off');
+    setShowTypingStatus(next);
+    if (!next) {
+      setPeerTyping(false);
+      if (peerTypingTimeoutRef.current !== null) {
+        window.clearTimeout(peerTypingTimeoutRef.current);
+        peerTypingTimeoutRef.current = null;
+      }
+    }
+  }
+  function toggleShareTypingStatus() {
+    const next = !shareTypingStatus;
+    localStorage.setItem('zenx-share-typing', next ? 'on' : 'off');
+    setShareTypingStatus(next);
+    if (!next) {
+      const channel = typingChannelRef.current;
+      const userId = session?.user.id;
+      if (typingTimeoutRef.current !== null) {
+        window.clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+      if (channel && userId) {
+        void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: false } });
+      }
+    }
   }
   function toggleTimestamps() {
     setShowTimestamps(value => { localStorage.setItem('zenx-timestamps', value ? 'off' : 'on'); return !value; });
@@ -784,7 +812,7 @@ export default function App() {
     localStorage.setItem('zenx-message-font', value);
   }
   function resetPreferences() {
-    ['zenx-theme','zenx-notifications','zenx-sounds','zenx-reduced-motion','zenx-compact','zenx-enter-to-send','zenx-message-previews','zenx-online-status','zenx-typing-status','zenx-timestamps','zenx-message-font'].forEach(key => localStorage.removeItem(key));
+    ['zenx-theme','zenx-notifications','zenx-sounds','zenx-reduced-motion','zenx-compact','zenx-enter-to-send','zenx-message-previews','zenx-online-status','zenx-typing-status','zenx-share-typing','zenx-timestamps','zenx-message-font'].forEach(key => localStorage.removeItem(key));
     setTheme('glass');
     setNotificationsEnabled(false);
     setSoundEnabled(true);
@@ -794,6 +822,7 @@ export default function App() {
     setShowMessagePreviews(true);
     setShowOnlineStatus(true);
     setShowTypingStatus(true);
+    setShareTypingStatus(true);
     setShowTimestamps(true);
     changeMessageFont('normal');
     setNotice('Настройки сброшены.');
@@ -1153,7 +1182,18 @@ export default function App() {
       })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         if (!alive || !peerId || payload?.user_id !== peerId) return;
-        setPeerTyping(Boolean(payload.is_typing));
+        const isTyping = Boolean(payload.is_typing) && showTypingStatus;
+        setPeerTyping(isTyping);
+        if (peerTypingTimeoutRef.current !== null) {
+          window.clearTimeout(peerTypingTimeoutRef.current);
+          peerTypingTimeoutRef.current = null;
+        }
+        if (isTyping) {
+          peerTypingTimeoutRef.current = window.setTimeout(() => {
+            setPeerTyping(false);
+            peerTypingTimeoutRef.current = null;
+          }, 3000);
+        }
       })
       .subscribe(async status => {
         if (status === 'SUBSCRIBED') {
@@ -1164,10 +1204,12 @@ export default function App() {
       alive = false;
       if (typingChannelRef.current === channel) typingChannelRef.current = null;
       if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current);
+      if (peerTypingTimeoutRef.current !== null) window.clearTimeout(peerTypingTimeoutRef.current);
+      setPeerTyping(false);
       void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: false } });
       void client.removeChannel(channel);
     };
-  }, [session?.user.id, activeTab, current?.id, current?.kind, showOnlineStatus]);
+  }, [session?.user.id, activeTab, current?.id, current?.kind, showOnlineStatus, showTypingStatus]);
 
   const call = useWebRTCCall(supabase, session?.user.id, activeTab === 'chats' ? current?.id : undefined, current?.kind === 'direct' ? otherMembers(current)[0]?.id : undefined);
   function recordRecentCall(direction: 'incoming' | 'outgoing', video: boolean) {
@@ -1285,28 +1327,46 @@ export default function App() {
 
   async function searchAllMessages() {
     const term = query.trim();
+    const requestId = ++searchRequestIdRef.current;
     if (!supabase || !session?.user.id || term.length < 2) {
       setSearchResults([]);
       setSearchActive(Boolean(term));
+      setSearchBusy(false);
       return;
     }
+    const patternTerm = term.split('').map(character =>
+      character === '%' || character === '_' || character.charCodeAt(0) === 92
+        ? String.fromCharCode(92) + character
+        : character
+    ).join('');
     setSearchBusy(true);
     setSearchActive(true);
-    const { data, error } = await supabase.from('messages')
-      .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
-      .ilike('body', `%${term}%`)
-      .order('created_at', { ascending: false })
-      .limit(100);
-    if (error) {
-      setNotice(error.message);
-      setSearchResults([]);
-    } else {
-      setSearchResults((data ?? []) as Message[]);
+    try {
+      const { data, error } = await supabase.from('messages')
+        .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
+        .ilike('body', `%${patternTerm}%`)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (requestId !== searchRequestIdRef.current) return;
+      if (error) {
+        setNotice(error.message);
+        setSearchResults([]);
+      } else {
+        setSearchResults((data ?? []) as Message[]);
+      }
+    } catch (error) {
+      if (requestId === searchRequestIdRef.current) {
+        setNotice(error instanceof Error ? error.message : 'Не удалось выполнить поиск.');
+        setSearchResults([]);
+      }
+    } finally {
+      if (requestId === searchRequestIdRef.current) setSearchBusy(false);
     }
-    setSearchBusy(false);
   }
 
   function openSearchResult(message: Message) {
+    searchRequestIdRef.current += 1;
+    setSearchBusy(false);
     setChats(existing => existing.map(chat => chat.id === message.conversation_id
       ? { ...chat, messages: [...chat.messages.filter(item => item.id !== message.id), message].sort((a,b) => a.created_at.localeCompare(b.created_at)) }
       : chat));
@@ -2283,7 +2343,7 @@ export default function App() {
   function notifyTyping(value: string) {
     const client = supabase;
     const userId = session?.user.id;
-    if (!client || !userId || !current || !showTypingStatus) return;
+    if (!client || !userId || !current || !shareTypingStatus) return;
     const channel = typingChannelRef.current;
     if (!channel) return;
     void channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, is_typing: Boolean(value.trim()) } });
@@ -2487,7 +2547,7 @@ export default function App() {
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
-        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? !showOnlineStatus ? 'Статус скрыт настройками' : showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
+        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
         <div className="messages" ref={messagesScrollRef}><div className="date-pill">{current.kind === 'saved' ? 'ЛИЧНЫЙ ЧАТ · ТОЛЬКО ТЫ' : 'ZENX MESSENGER'}</div>{realtimeStatus !== 'connected' && <div className={`connection-notice ${realtimeStatus}`} role="status"><span className="connection-dot"/>{realtimeStatus === 'disconnected' ? 'Соединение потеряно · переподключаемся…' : 'Подключение к чату…'}</div>}{historyHasMore[current.id] && <button type="button" className="load-older-messages" onClick={() => void loadOlderMessages()} disabled={historyBusyId === current.id}>{historyBusyId === current.id ? <><LoaderCircle size={14} className="spin"/> Загружаем историю…</> : 'Показать более ранние сообщения'}</button>}<AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
             {message.forwarded_from_name && <div className="forwarded-label"><Forward size={12}/><span>Переслано от <b>{message.forwarded_from_name}</b></span></div>}
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
@@ -2565,7 +2625,7 @@ export default function App() {
       </div><div className="settings-row settings-select-row"><span><Palette size={15}/> Обои в чатах</span><select value={chatWallpaper} onChange={event => setChatWallpaper(event.target.value as 'graphite' | 'midnight' | 'blue' | 'plum')}><option value="graphite">Графитовые</option><option value="midnight">Ночная тьма</option><option value="blue">Тёмно-синие</option><option value="plum">Сливовые</option></select></div><div className="settings-row settings-select-row"><span><MessageCircle size={15}/> Размер текста сообщений</span><select value={messageFont} onChange={event => changeMessageFont(event.target.value as 'small' | 'normal' | 'large')}><option value="small">Маленький</option><option value="normal">Стандартный</option><option value="large">Крупный</option></select></div></section>
       <section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Уведомления и звук</b><span>Системные сигналы и звук интерфейса</span></div></div><div className="settings-row"><span><Bell size={15}/> Системные уведомления</span><button type="button" className={`toggle-switch ${notificationsEnabled ? 'on' : ''}`} role="switch" aria-checked={notificationsEnabled} onClick={() => void toggleNotifications()}><i/></button></div><div className="settings-row"><span><Sparkles size={15}/> Звуки интерфейса</span><button type="button" className={`toggle-switch ${soundEnabled ? 'on' : ''}`} role="switch" aria-checked={soundEnabled} onClick={toggleSound}><i/></button></div></section>
       <section className="settings-section"><div className="settings-title"><MessageCircle size={18}/><div><b>Поведение чатов</b><span>Отправка и отображение сообщений</span></div></div><div className="settings-row"><span>Отправлять сообщение клавишей Enter</span><button type="button" className={`toggle-switch ${enterToSend ? 'on' : ''}`} role="switch" aria-checked={enterToSend} onClick={toggleEnterToSend}><i/></button></div><div className="settings-row"><span>Показывать текст последних сообщений</span><button type="button" className={`toggle-switch ${showMessagePreviews ? 'on' : ''}`} role="switch" aria-checked={showMessagePreviews} onClick={toggleMessagePreviews}><i/></button></div><div className="settings-row"><span>Показывать время сообщений</span><button type="button" className={`toggle-switch ${showTimestamps ? 'on' : ''}`} role="switch" aria-checked={showTimestamps} onClick={toggleTimestamps}><i/></button></div></section>
-      <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Приватность и статус</b><span>Что видят другие участники</span></div></div><div className="settings-row"><span>Показывать статус «В сети»</span><button type="button" className={`toggle-switch ${showOnlineStatus ? 'on' : ''}`} role="switch" aria-checked={showOnlineStatus} onClick={toggleOnlineStatus}><i/></button></div><div className="settings-row"><span>Показывать «Печатает…»</span><button type="button" className={`toggle-switch ${showTypingStatus ? 'on' : ''}`} role="switch" aria-checked={showTypingStatus} onClick={toggleTypingStatus}><i/></button></div><div className="settings-note">Когда статус «В сети» выключен, приложение не публикует твоё присутствие через Realtime.</div></section>
+      <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Приватность и статус</b><span>Что видят другие участники</span></div></div><div className="settings-row"><span>Показывать другим, что ты в сети</span><button type="button" className={`toggle-switch ${showOnlineStatus ? 'on' : ''}`} role="switch" aria-checked={showOnlineStatus} onClick={toggleOnlineStatus}><i/></button></div><div className="settings-row"><span>Показывать чужой статус «Печатает…»</span><button type="button" className={`toggle-switch ${showTypingStatus ? 'on' : ''}`} role="switch" aria-checked={showTypingStatus} onClick={toggleTypingStatus}><i/></button></div><div className="settings-row"><span>Отправлять свой статус набора</span><button type="button" className={`toggle-switch ${shareTypingStatus ? 'on' : ''}`} role="switch" aria-checked={shareTypingStatus} onClick={toggleShareTypingStatus}><i/></button></div><div className="settings-note">Настройки независимы: скрыв свой онлайн или набор текста, ты всё равно можешь видеть статусы собеседников.</div></section>
       <section className="settings-section"><div className="settings-title"><SlidersHorizontal size={18}/><div><b>Комфорт и доступность</b><span>Подстрой приложение под устройство</span></div></div><div className="settings-row"><span><Moon size={15}/> Уменьшить анимации</span><button type="button" className={`toggle-switch ${reducedMotion ? 'on' : ''}`} role="switch" aria-checked={reducedMotion} onClick={toggleReducedMotion}><i/></button></div><div className="settings-row"><span><MessageCircle size={15}/> Компактный список чатов</span><button type="button" className={`toggle-switch ${compactMode ? 'on' : ''}`} role="switch" aria-checked={compactMode} onClick={toggleCompactMode}><i/></button></div><div className="settings-row"><span><Lock size={15}/> Синхронизация сообщений</span><strong>Supabase Realtime</strong></div><div className="settings-row"><span><Info size={15}/> Версия приложения</span><strong>2.1.0</strong></div><button type="button" className="settings-reset-button" onClick={resetPreferences}>Сбросить настройки приложения</button></section>
     </main> : activeTab === 'gifts' ? <motion.main className="tab-screen gifts-screen" initial={reducedMotion ? false : {opacity:0,y:18,scale:.99}} animate={{opacity:1,y:0,scale:1}} transition={{duration:.38,ease:[.22,1,.36,1]}}>
       <header className="tab-heading gifts-heading"><div className="eyebrow"><Sparkles size={13}/> ZENX COLLECTIBLES</div><h1>Подарунки</h1><p>Колекційні 3D-предмети, якими можна ділитися в чатах.</p></header>
