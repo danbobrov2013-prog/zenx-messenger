@@ -163,6 +163,31 @@ const playUiSound = (kind: 'message' | 'gift' = 'message') => {
 const initials = (name: string) => name.trim().slice(0, 1).toUpperCase() || 'Z';
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : '';
 
+function authErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const normalized = message.toLowerCase();
+
+  if (normalized.includes('invalid login credentials')) {
+    return 'Невірна пошта або пароль. Перевір дані або скористайся «Забув пароль?».';
+  }
+  if (normalized.includes('email not confirmed')) {
+    return 'Підтверди адресу електронної пошти за посиланням у листі.';
+  }
+  if (normalized.includes('user already registered') || normalized.includes('already been registered')) {
+    return 'Акаунт із цією поштою вже існує. Спробуй увійти або відновити пароль.';
+  }
+  if (normalized.includes('already confirmed')) {
+    return 'Ця адреса вже підтверджена. Повернися до входу.';
+  }
+  if (normalized.includes('rate limit') || normalized.includes('too many requests') || normalized.includes('too many attempts')) {
+    return 'Забагато спроб за короткий час. Зачекай трохи та повтори.';
+  }
+  if (normalized.includes('failed to fetch') || normalized.includes('network') || normalized.includes('fetch failed')) {
+    return 'Немає зв’язку із сервером. Перевір інтернет і спробуй ще раз.';
+  }
+  return message || 'Не вдалося виконати запит. Спробуй ще раз.';
+}
+
 function UserAvatar({ name, avatarUrl, className }: { name: string; avatarUrl?: string | null; className: string }) {
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [avatarUrl]);
@@ -352,9 +377,26 @@ export default function App() {
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthReady(true); });
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => data.subscription.unsubscribe();
+    let active = true;
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+      if (active) setSession(next);
+    });
+    void supabase.auth.getSession()
+      .then(({ data: sessionData, error }) => {
+        if (!active) return;
+        if (error) setNotice(authErrorMessage(error));
+        setSession(sessionData.session);
+      })
+      .catch(error => {
+        if (active) setNotice(authErrorMessage(error));
+      })
+      .finally(() => {
+        if (active) setAuthReady(true);
+      });
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   const loadChats = useCallback(async () => {
@@ -1008,33 +1050,92 @@ export default function App() {
   async function authenticate(event: React.FormEvent) {
     event.preventDefault();
     if (!supabase) return;
-    if (authMode === 'signup' && password.length < 10) { setNotice('Новий пароль має містити щонайменше 10 символів.'); return; }
-    setAuthBusy(true); setNotice('');
-    const result = authMode === 'signup'
-      ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: displayName.trim() || 'ZENX User' }, emailRedirectTo: window.location.origin + window.location.pathname } })
-      : await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (result.error) setNotice(result.error.message);
-    else if (authMode === 'signup' && !result.data.session) {
-      setConfirmationPending(true);
-      setNotice('Ми надіслали лист із посиланням для підтвердження. Перевір пошту та папку «Спам».');
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) { setNotice('Введи адресу електронної пошти.'); return; }
+    if (authMode === 'signup' && password.length < 10) {
+      setNotice('Новий пароль має містити щонайменше 10 символів.');
+      return;
     }
-    setAuthBusy(false);
+
+    setAuthBusy(true);
+    setNotice('');
+    try {
+      const redirectTo = window.location.origin + window.location.pathname;
+      const result = authMode === 'signup'
+        ? await supabase.auth.signUp({
+            email: normalizedEmail,
+            password,
+            options: {
+              data: { display_name: displayName.trim() || 'ZENX User' },
+              emailRedirectTo: redirectTo,
+            },
+          })
+        : await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
+
+      if (result.error) {
+        setNotice(authErrorMessage(result.error));
+      } else if (authMode === 'signup' && !result.data.session) {
+        setEmail(normalizedEmail);
+        setPassword('');
+        setShowPassword(false);
+        if (result.data.user?.identities?.length === 0) {
+          setNotice('Схоже, акаунт із цією поштою вже існує. Спробуй увійти або відновити пароль.');
+        } else {
+          setConfirmationPending(true);
+          setNotice('Лист із посиланням для підтвердження надіслано. Перевір пошту та папку «Спам».');
+        }
+      }
+    } catch (error) {
+      setNotice(authErrorMessage(error));
+    } finally {
+      setAuthBusy(false);
+    }
   }
 
   async function resendConfirmation() {
-    if (!supabase || !email.trim()) return;
-    setAuthBusy(true); setNotice('');
-    const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim() });
-    setNotice(error ? error.message : 'Лист для підтвердження надіслано повторно.');
-    setAuthBusy(false);
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!supabase || !normalizedEmail) {
+      setNotice('Введи адресу електронної пошти.');
+      return;
+    }
+    setAuthBusy(true);
+    setNotice('');
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: normalizedEmail,
+        options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      });
+      setNotice(error
+        ? authErrorMessage(error)
+        : 'Якщо адреса ще не підтверджена, лист надіслано. Перевір папку «Спам».');
+    } catch (error) {
+      setNotice(authErrorMessage(error));
+    } finally {
+      setAuthBusy(false);
+    }
   }
 
   async function resetPassword() {
-    if (!supabase || !email.trim()) { setNotice('Спочатку введи email.'); return; }
-    setAuthBusy(true); setNotice('');
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin + window.location.pathname });
-    setNotice(error ? error.message : 'Посилання для відновлення пароля надіслано на пошту.');
-    setAuthBusy(false);
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!supabase || !normalizedEmail) {
+      setNotice('Спочатку введи email.');
+      return;
+    }
+    setAuthBusy(true);
+    setNotice('');
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: window.location.origin + window.location.pathname,
+      });
+      setNotice(error
+        ? authErrorMessage(error)
+        : 'Якщо для цієї адреси є акаунт, лист для відновлення пароля надіслано.');
+    } catch (error) {
+      setNotice(authErrorMessage(error));
+    } finally {
+      setAuthBusy(false);
+    }
   }
 
   async function signOut() { if (supabase) await supabase.auth.signOut(); }
@@ -2040,7 +2141,7 @@ export default function App() {
       <div className="eyebrow">ZENX TECHNOLOGIES · PRIVATE NETWORK</div>
       <h1>{confirmationPending ? 'Перевір пошту' : authMode === 'login' ? 'Раді бачити знову' : 'Створи свій акаунт'}</h1>
       <p className="auth-subtitle">{confirmationPending ? 'Залишився один крок — підтвердити адресу електронної пошти.' : authMode === 'login' ? 'Увійди, щоб продовжити спілкування.' : 'Приєднуйся до ZENX та спілкуйся без зайвого.'}</p>
-      {confirmationPending ? <div className="confirmation-panel"><div className="confirmation-icon"><Mail size={22}/></div><b>Лист уже в дорозі</b><span>{email}</span><p>Відкрий лист від Supabase та натисни посилання підтвердження. Якщо листа немає, перевір «Спам».</p><button type="button" className="auth-submit" disabled={authBusy} onClick={resendConfirmation}>{authBusy ? 'Надсилаємо…' : 'Надіслати лист повторно'}</button><button type="button" className="auth-switch" onClick={() => { setConfirmationPending(false); setAuthMode('login'); setNotice(''); }}>Повернутися до входу</button></div>
+      {confirmationPending ? <div className="confirmation-panel"><div className="confirmation-icon"><Mail size={22}/></div><b>Лист уже в дорозі</b><span>{email}</span><p>Відкрий лист від Supabase та натисни посилання підтвердження. Якщо листа немає, перевір «Спам».</p>{notice && <div className="auth-notice" role="status" aria-live="polite">{notice}</div>}<button type="button" className="auth-submit" disabled={authBusy} onClick={resendConfirmation}>{authBusy ? 'Надсилаємо…' : 'Надіслати лист повторно'}</button><button type="button" className="auth-switch" onClick={() => { setConfirmationPending(false); setAuthMode('login'); setNotice(''); }}>Повернутися до входу</button></div>
       : <>
         {authMode === 'signup' && <label className="auth-field"><span>Ім’я в ZENX</span><div className="auth-input-wrap"><UserRound size={17}/><input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Як до тебе звертатися?" maxLength={60} autoComplete="name"/></div></label>}
         <label className="auth-field"><span>Електронна пошта</span><div className="auth-input-wrap"><Mail size={17}/><input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required autoComplete="email"/></div></label>
