@@ -1711,3 +1711,76 @@ body{background:#090b14;background-image:radial-gradient(ellipse at 12% 0%,#4737
   .circle-camera-orb,.circle-camera-tool,.circle-camera-record,
   .circle-review-actions button{animation:none!important;transition:none!important}
 }
+
+
+/* ZENX 2.3 — interaction, accessibility and auth polish */
+button, a, input, textarea, select{
+  -webkit-tap-highlight-color:transparent;
+}
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:not([type="text"]):focus-visible,
+input:not([type="email"]):focus-visible,
+input:not([type="password"]):focus-visible,
+textarea:focus-visible{
+  outline:2px solid #a99bff;
+  outline-offset:3px;
+}
+.auth-card{
+  position:relative;
+  border-color:#a995ff32;
+  box-shadow:0 32px 100px #0009,0 0 55px #7865e414,inset 0 1px #ffffff16;
+}
+.auth-input-wrap{
+  min-width:0;
+  transition:border-color .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.auth-input-wrap:focus-within{
+  background:#111522;
+  border-color:#a99bff;
+  box-shadow:0 0 0 3px #a99bff20,0 8px 24px #0002;
+}
+.auth-notice{
+  width:100%;
+  text-align:left;
+  border-color:#8877e866;
+  background:linear-gradient(135deg,#7060d52b,#3c6b9c20);
+  color:#e4e0ff;
+}
+.confirmation-panel .auth-notice{
+  margin:14px 0 0;
+}
+.confirmation-panel .auth-submit{
+  margin-top:16px;
+}
+.auth-submit:not(:disabled):active,
+.send:active,
+.icon-btn:active,
+.bottom-nav button:active{
+  transform:translateY(1px) scale(.98);
+}
+.chat-header{
+  -webkit-backdrop-filter:blur(18px) saturate(135%);
+  backdrop-filter:blur(18px) saturate(135%);
+}
+.bubble{
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+.chat-row,
+.message-search-result,
+.bottom-nav button{
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+}
+@media(max-width:480px){
+  .auth-card{padding:26px 20px 19px}
+  .auth-card h1{font-size:23px}
+  .auth-subtitle,.auth-card>p{font-size:12px}
+  .confirmation-panel>p{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  .auth-submit,.auth-input-wrap,.chat-row,.bottom-nav button,
+  .icon-btn,.send{transition:none!important}
+}
