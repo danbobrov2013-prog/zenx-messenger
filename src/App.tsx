@@ -15,7 +15,7 @@ const REACTION_CHOICES = ['👍','❤️','😂','😮','😢','🔥','👏','�
 const CHAT_EMOJIS = ['😀','😃','😄','😁','😆','🥹','😂','🤣','😊','😍','🥰','😘','😎','🤔','🙄','😴','😭','😡','🥳','🤩','😮','👍','👎','👏','🙌','🙏','🤝','🫶','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🔥','✨','🎉','💯','🚀','🌷','☕','❄️','🤗'];
 type SavedMessage = { id: string; message_id: number; created_at: string; message: Message };
 type PrivateNote = { id: string; user_id: string; body: string; created_at: string; updated_at: string };
-type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; messages: Message[] };
+type Chat = { id: string; kind: string; title: string | null; created_at: string; members: Profile[]; memberRoles?: Record<string, 'owner' | 'admin' | 'member'>; messages: Message[] };
 type ChatFolder = { id: string; name: string; color: string };
 type RecentCall = { id: string; conversation_id: string; contact_name: string; created_at: string; direction: 'incoming' | 'outgoing'; video: boolean };
 type GiftItem = { code: string; title: string; emoji: string; price: number };
@@ -253,6 +253,10 @@ export default function App() {
   const [groupTitle, setGroupTitle] = useState('');
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
   const [groupBusy, setGroupBusy] = useState(false);
+  const [showGroupManagement, setShowGroupManagement] = useState(false);
+  const [groupTitleDraft, setGroupTitleDraft] = useState('');
+  const [groupActionBusy, setGroupActionBusy] = useState(false);
+  const [sessionActionBusy, setSessionActionBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mobileChat, setMobileChat] = useState(false);
   const [pinnedChatIds, setPinnedChatIds] = useState<string[]>([]);
@@ -491,7 +495,7 @@ export default function App() {
     const { data: favoriteId, error: favoriteError } = await supabase.rpc('get_or_create_saved_conversation');
     if (favoriteError) setNotice(favoriteError.message);
     const { data, error } = await supabase.from('conversations')
-      .select('id,kind,title,created_at,conversation_members(user_id,profiles(id,username,display_name,avatar_url)),messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name)')
+      .select('id,kind,title,created_at,conversation_members(user_id,role,profiles(id,username,display_name,avatar_url)),messages(id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name)')
       .order('created_at', { ascending: false })
       .order('created_at', { ascending: false, referencedTable: 'messages' })
       .order('id', { ascending: false, referencedTable: 'messages' })
@@ -506,6 +510,7 @@ export default function App() {
         return {
           id: row.id, kind: row.kind, title: row.title, created_at: row.created_at,
           members: (row.conversation_members ?? []).map((m: any) => m.profiles).filter(Boolean),
+          memberRoles: Object.fromEntries((row.conversation_members ?? []).filter((m: any) => m.user_id && m.role).map((m: any) => [m.user_id, m.role])),
           messages: recent.sort((a: Message, b: Message) =>
             a.created_at.localeCompare(b.created_at) || a.id - b.id),
         };
@@ -1516,6 +1521,21 @@ export default function App() {
 
   async function signOut() { if (supabase) await supabase.auth.signOut(); }
 
+  async function signOutOtherSessions() {
+    if (!supabase || sessionActionBusy) return;
+    setSessionActionBusy(true);
+    setNotice('');
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'others' });
+      if (error) setNotice('Не удалось завершить остальные сеансы: ' + authErrorMessage(error));
+      else setNotice('Остальные сеансы завершены. Это устройство осталось подключённым.');
+    } catch (error) {
+      setNotice('Не удалось завершить остальные сеансы: ' + authErrorMessage(error));
+    } finally {
+      setSessionActionBusy(false);
+    }
+  }
+
   async function loadPeople() {
     if (!supabase || !session?.user.id) return [];
     const { data, error } = await supabase.from('profiles')
@@ -1585,6 +1605,76 @@ export default function App() {
       setNotice('Группа создана. Можно отправлять сообщения.');
     }
     setGroupBusy(false);
+  }
+
+  function openGroupManagement() {
+    const group = chats.find(chat => chat.id === activeId && chat.kind === 'group');
+    if (!group) return;
+    setGroupTitleDraft(group.title ?? '');
+    setShowGroupManagement(true);
+  }
+
+  async function renameCurrentGroup(event: React.FormEvent) {
+    event.preventDefault();
+    const group = chats.find(chat => chat.id === activeId && chat.kind === 'group');
+    const role = group?.memberRoles?.[session?.user.id ?? ''];
+    const title = groupTitleDraft.trim();
+    if (!supabase || !group || (role !== 'owner' && role !== 'admin')) return;
+    if (title.length < 2 || title.length > 60) {
+      setNotice('Название группы должно содержать от 2 до 60 символов.');
+      return;
+    }
+    setGroupActionBusy(true);
+    setNotice('');
+    try {
+      const { error } = await supabase.rpc('rename_group_conversation', {
+        p_conversation_id: group.id,
+        p_title: title,
+      });
+      if (error) setNotice(error.message);
+      else {
+        setChats(existing => existing.map(chat => chat.id === group.id ? { ...chat, title } : chat));
+        setShowGroupManagement(false);
+        setNotice('Название группы обновлено.');
+      }
+    } catch (error) {
+      setNotice(authErrorMessage(error));
+    } finally {
+      setGroupActionBusy(false);
+    }
+  }
+
+  async function leaveCurrentGroup() {
+    const group = chats.find(chat => chat.id === activeId && chat.kind === 'group');
+    if (!supabase || !group || groupActionBusy) return;
+    const confirmed = window.confirm('Покинуть группу «' + (group.title ?? 'Группа ZENX') + '»? Ты больше не будешь видеть её сообщения.');
+    if (!confirmed) return;
+    setGroupActionBusy(true);
+    setNotice('');
+    try {
+      const { data, error } = await supabase.rpc('leave_group_conversation', {
+        p_conversation_id: group.id,
+      });
+      if (error) {
+        setNotice(error.message);
+      } else {
+        setChats(existing => existing.filter(chat => chat.id !== group.id));
+        setUnreadCounts(existing => {
+          const next = { ...existing };
+          delete next[group.id];
+          return next;
+        });
+        setShowGroupManagement(false);
+        setActiveId(null);
+        setMobileChat(false);
+        setNotice(data ? 'Ты вышел из группы. Владельцем автоматически назначен другой участник.' : 'Ты вышел из группы.');
+        void refreshUnreadCounts();
+      }
+    } catch (error) {
+      setNotice(authErrorMessage(error));
+    } finally {
+      setGroupActionBusy(false);
+    }
   }
 
   async function startChat(person: Profile) {
@@ -2566,7 +2656,7 @@ export default function App() {
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
-        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind !== 'saved' && <button className="icon-btn" onClick={openPeople}><Users/></button>}</div></header>
+        <header className="chat-header"><button className="back icon-btn" onClick={() => setMobileChat(false)}><ArrowLeft/></button>{current.kind === 'saved' ? <div className="avatar small saved-avatar"><BookmarkCheck size={19}/></div> : <UserAvatar className="avatar small" name={chatName(current)} avatarUrl={chatAvatarUrl(current)}/>}<div className="person"><b>{chatName(current)}</b><span className={peerOnline ? 'presence-label online' : 'presence-label'}>{current.kind === 'saved' ? 'Твій особистий простір' : current.kind === 'direct' ? showTypingStatus && peerTyping ? 'Друкує повідомлення…' : peerOnline ? 'У мережі' : 'Не в мережі' : current.members.length + ' участников'}</span></div><div className="header-actions">{current.kind === 'direct' && <><button className="icon-btn" onClick={() => void call.startCall(false)} aria-label="Аудіодзвінок" title="Аудіодзвінок"><Phone size={18}/></button><button className="icon-btn" onClick={() => void call.startCall(true)} aria-label="Відеодзвінок" title="Відеодзвінок"><Video size={18}/></button><button className="icon-btn gift-action" onClick={() => {setGiftStoreTab('shop');setActiveTab('gifts');}} aria-label="Подарувати"><Gift/></button></>}{current.kind === 'group' ? <button className="icon-btn" onClick={openGroupManagement} aria-label="Управление группой" title="Управление группой"><Users/></button> : current.kind === 'direct' && <button className="icon-btn" onClick={openPeople} aria-label="Контакты"><Users/></button>}</div></header>
         <div className="messages" ref={messagesScrollRef}><div className="date-pill">{current.kind === 'saved' ? 'ЛИЧНЫЙ ЧАТ · ТОЛЬКО ТЫ' : 'ZENX MESSENGER'}</div>{realtimeStatus !== 'connected' && <div className={`connection-notice ${realtimeStatus}`} role="status"><span className="connection-dot"/>{realtimeStatus === 'disconnected' ? 'Соединение потеряно · переподключаемся…' : 'Подключение к чату…'}</div>}{historyHasMore[current.id] && <button type="button" className="load-older-messages" onClick={() => void loadOlderMessages()} disabled={historyBusyId === current.id}>{historyBusyId === current.id ? <><LoaderCircle size={14} className="spin"/> Загружаем историю…</> : 'Показать более ранние сообщения'}</button>}<AnimatePresence initial={false}>{current.messages.map(message => <motion.div id={`message-${message.id}`} key={message.id} initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, y: -5, scale: 0.99 }} transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} className={`message-line ${message.sender_id === session.user.id ? 'mine' : ''} ${jumpMessageId === message.id ? 'saved-message-highlight' : ''}`}><div className="bubble">
             {message.forwarded_from_name && <div className="forwarded-label"><Forward size={12}/><span>Переслано от <b>{message.forwarded_from_name}</b></span></div>}
             {message.reply_to_message_id && (() => { const target = current.messages.find(item => item.id === message.reply_to_message_id) ?? chats.flatMap(chat => chat.messages).find(item => item.id === message.reply_to_message_id); return <button type="button" className="reply-preview" onClick={() => { if (!target) return; if (current.kind === 'saved') setActiveId(target.conversation_id); setJumpMessageId(target.id); }}><Reply size={13}/><span><b>Ответ на сообщение</b>{target ? chatPreview(target.body) : 'Исходное сообщение недоступно'}</span></button>; })()}
@@ -2645,6 +2735,7 @@ export default function App() {
       <section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Уведомления и звук</b><span>Системные сигналы и звук интерфейса</span></div></div><div className="settings-row"><span><Bell size={15}/> Системные уведомления</span><button type="button" className={`toggle-switch ${notificationsEnabled ? 'on' : ''}`} role="switch" aria-checked={notificationsEnabled} onClick={() => void toggleNotifications()}><i/></button></div><div className="settings-row"><span><Sparkles size={15}/> Звуки интерфейса</span><button type="button" className={`toggle-switch ${soundEnabled ? 'on' : ''}`} role="switch" aria-checked={soundEnabled} onClick={toggleSound}><i/></button></div></section>
       <section className="settings-section"><div className="settings-title"><MessageCircle size={18}/><div><b>Поведение чатов</b><span>Отправка и отображение сообщений</span></div></div><div className="settings-row"><span>Отправлять сообщение клавишей Enter</span><button type="button" className={`toggle-switch ${enterToSend ? 'on' : ''}`} role="switch" aria-checked={enterToSend} onClick={toggleEnterToSend}><i/></button></div><div className="settings-row"><span>Показывать текст последних сообщений</span><button type="button" className={`toggle-switch ${showMessagePreviews ? 'on' : ''}`} role="switch" aria-checked={showMessagePreviews} onClick={toggleMessagePreviews}><i/></button></div><div className="settings-row"><span>Показывать время сообщений</span><button type="button" className={`toggle-switch ${showTimestamps ? 'on' : ''}`} role="switch" aria-checked={showTimestamps} onClick={toggleTimestamps}><i/></button></div></section>
       <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Приватность и статус</b><span>Что видят другие участники</span></div></div><div className="settings-row"><span>Показывать другим, что ты в сети</span><button type="button" className={`toggle-switch ${showOnlineStatus ? 'on' : ''}`} role="switch" aria-checked={showOnlineStatus} onClick={toggleOnlineStatus}><i/></button></div><div className="settings-row"><span>Показывать чужой статус «Печатает…»</span><button type="button" className={`toggle-switch ${showTypingStatus ? 'on' : ''}`} role="switch" aria-checked={showTypingStatus} onClick={toggleTypingStatus}><i/></button></div><div className="settings-row"><span>Отправлять свой статус набора</span><button type="button" className={`toggle-switch ${shareTypingStatus ? 'on' : ''}`} role="switch" aria-checked={shareTypingStatus} onClick={toggleShareTypingStatus}><i/></button></div><div className="settings-note">Настройки независимы: скрыв свой онлайн или набор текста, ты всё равно можешь видеть статусы собеседников.</div></section>
+      <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Безопасность аккаунта</b><span>Управление доступом к текущей учётной записи</span></div></div><div className="settings-row"><span>Текущий аккаунт</span><strong>{session.user.email}</strong></div><button type="button" className="settings-session-button" onClick={() => void signOutOtherSessions()} disabled={sessionActionBusy}>{sessionActionBusy ? <><LoaderCircle size={15} className="spin"/> Завершаю сеансы…</> : <><ShieldCheck size={15}/> Завершить остальные сеансы</>}</button><p className="settings-note">Текущий телефон останется подключённым. Остальные активные сеансы аккаунта будут завершены через Supabase Auth.</p></section>
       <section className="settings-section"><div className="settings-title"><SlidersHorizontal size={18}/><div><b>Комфорт и доступность</b><span>Подстрой приложение под устройство</span></div></div><div className="settings-row"><span><Moon size={15}/> Уменьшить анимации</span><button type="button" className={`toggle-switch ${reducedMotion ? 'on' : ''}`} role="switch" aria-checked={reducedMotion} onClick={toggleReducedMotion}><i/></button></div><div className="settings-row"><span><MessageCircle size={15}/> Компактный список чатов</span><button type="button" className={`toggle-switch ${compactMode ? 'on' : ''}`} role="switch" aria-checked={compactMode} onClick={toggleCompactMode}><i/></button></div><div className="settings-row"><span><Lock size={15}/> Синхронизация сообщений</span><strong>Supabase Realtime</strong></div><div className="settings-row"><span><Info size={15}/> Версия приложения</span><strong>2.1.0</strong></div><button type="button" className="settings-reset-button" onClick={resetPreferences}>Сбросить настройки приложения</button></section>
     </main> : activeTab === 'gifts' ? <motion.main className="tab-screen gifts-screen" initial={reducedMotion ? false : {opacity:0,y:18,scale:.99}} animate={{opacity:1,y:0,scale:1}} transition={{duration:.38,ease:[.22,1,.36,1]}}>
       <header className="tab-heading gifts-heading"><div className="eyebrow"><Sparkles size={13}/> ZENX COLLECTIBLES</div><h1>Подарунки</h1><p>Колекційні 3D-предмети, якими можна ділитися в чатах.</p></header>
@@ -2663,6 +2754,7 @@ export default function App() {
     <AnimatePresence>{selectedGift && <motion.div className="modal-backdrop gift-detail-backdrop" onClick={() => setSelectedGift(null)} initial={{opacity:0,backdropFilter:'blur(0px)'}} animate={{opacity:1,backdropFilter:'blur(12px)'}} exit={{opacity:0,backdropFilter:'blur(0px)'}}><motion.section className="gift-detail-modal" onClick={e => e.stopPropagation()} initial={reducedMotion ? false : {opacity:0,y:35,scale:.86,rotateX:9}} animate={{opacity:1,y:0,scale:1,rotateX:0}} exit={{opacity:0,y:18,scale:.94}} transition={{type:'spring',stiffness:280,damping:24}}> <button className="icon-btn gift-detail-close" onClick={() => setSelectedGift(null)}><X size={18}/></button><div className="gift-detail-stage"><div className="gift-detail-aura"/><Gift3D item={selectedGift} reducedMotion={reducedMotion}/></div><div className="eyebrow">ZENX COLLECTIBLES</div><h2>{selectedGift.title}</h2><p>Колекційний 3D-подарунок для твоїх розмов.</p><div className="gift-detail-price"><span>Ціна</span><b>{selectedGift.price} ZENX Coins</b></div><button className="auth-submit" disabled={giftBusy || walletCoins === null || walletCoins < selectedGift.price} onClick={() => void buyGift(selectedGift)}>{giftBusy ? 'Обробляємо…' : walletCoins !== null && walletCoins < selectedGift.price ? 'Недостатньо монет' : 'Придбати подарунок'}</button></motion.section></motion.div>}</AnimatePresence>
     {showPeople && <div className="modal-backdrop" onClick={() => setShowPeople(false)}><section className="people-modal" onClick={e => e.stopPropagation()}><header><div><div className="eyebrow">ZENX NETWORK</div><h2>Знайти людей</h2></div><button className="icon-btn" onClick={() => setShowPeople(false)}>×</button></header><div className="people-list">{people.map(person => <div className="person-row" key={person.id}><UserAvatar className="avatar" name={person.display_name} avatarUrl={person.avatar_url}/><div><b>{person.display_name}</b><span>@{person.username}</span></div><button onClick={() => startChat(person)} disabled={busy}>Написати</button></div>)}{!people.length && <div className="empty-state">Поки немає інших користувачів.</div>}</div></section></div>}
     {forwardingMessage && <div className="modal-backdrop forward-modal-backdrop" onClick={() => !forwardBusy && setForwardingMessage(null)}><section className="people-modal forward-modal" onClick={event => event.stopPropagation()}><header><div><div className="eyebrow">ZENX MESSENGER</div><h2>Переслать сообщение</h2></div><button type="button" className="icon-btn" onClick={() => setForwardingMessage(null)} disabled={forwardBusy}><X size={17}/></button></header><div className="forward-preview">{parseMediaBody(forwardingMessage.body) ? 'Вложение · ' + (parseMediaBody(forwardingMessage.body)?.name ?? 'файл') : forwardingMessage.body.slice(0, 180)}</div><div className="forward-target-list">{chats.filter(chat => chat.id !== forwardingMessage.conversation_id).map(chat => <button type="button" className="forward-target-row" key={chat.id} disabled={forwardBusy} onClick={() => void forwardMessageToChat(chat)}>{chat.kind === 'saved' ? <div className="avatar saved-avatar"><BookmarkCheck size={18}/></div> : <UserAvatar className="avatar" name={chatName(chat)} avatarUrl={chatAvatarUrl(chat)}/>}<span><b>{chatName(chat)}</b><small>{chat.kind === 'group' ? chat.members.length + ' участников' : chat.kind === 'saved' ? 'Личный чат' : 'Личный диалог'}</small></span>{forwardBusy ? <LoaderCircle size={16} className="spin"/> : <ChevronRight size={16}/>}</button>)}{!chats.some(chat => chat.id !== forwardingMessage.conversation_id) && <div className="empty-state">Нет других чатов для пересылки.</div>}</div></section></div>}
+    {showGroupManagement && current?.kind === 'group' && <div className="modal-backdrop group-modal-backdrop" onClick={() => !groupActionBusy && setShowGroupManagement(false)}><section className="people-modal group-create-modal group-manage-modal" onClick={event => event.stopPropagation()}><header><div><div className="eyebrow">ZENX GROUPS</div><h2>Управление группой</h2></div><button type="button" className="icon-btn" onClick={() => setShowGroupManagement(false)} disabled={groupActionBusy}><X size={17}/></button></header><div className="group-management-summary"><b>{current.title ?? 'Группа ZENX'}</b><span>{current.members.length} участников</span></div><div className="group-member-heading"><b>Участники</b><span>{current.members.length}</span></div><div className="people-list group-member-list">{current.members.map(member => { const role = current.memberRoles?.[member.id] ?? 'member'; const label = role === 'owner' ? 'Владелец' : role === 'admin' ? 'Администратор' : 'Участник'; return <div className="group-member-option group-member-static" key={member.id}><UserAvatar className="avatar" name={member.display_name} avatarUrl={member.avatar_url}/><span className="group-member-copy"><b>{member.display_name}</b><small>@{member.username}</small></span><span className={'group-member-role ' + role}>{label}</span></div>; })}</div>{(current.memberRoles?.[session.user.id] === 'owner' || current.memberRoles?.[session.user.id] === 'admin') && <form className="group-rename-form" onSubmit={renameCurrentGroup}><label className="group-title-field"><span>Название группы</span><input value={groupTitleDraft} onChange={event => setGroupTitleDraft(event.target.value)} maxLength={60} minLength={2} required/></label><button type="submit" className="profile-save" disabled={groupActionBusy || groupTitleDraft.trim().length < 2}>{groupActionBusy ? 'Сохраняю…' : 'Сохранить название'}</button></form>}<div className="group-management-actions"><button type="button" className="group-leave-button" onClick={() => void leaveCurrentGroup()} disabled={groupActionBusy}>{groupActionBusy ? <LoaderCircle size={15} className="spin"/> : <LogOut size={15}/>} Покинуть группу</button><button type="button" className="group-close-button" onClick={() => setShowGroupManagement(false)} disabled={groupActionBusy}>Закрыть</button></div><p className="settings-note">Если владелец выйдет, приложение автоматически передаст роль следующему администратору или участнику. Если владелец был один, группа будет удалена.</p></section></div>}
     {showCreateGroup && <div className="modal-backdrop group-modal-backdrop" onClick={() => !groupBusy && setShowCreateGroup(false)}><section className="people-modal group-create-modal" onClick={event => event.stopPropagation()}><header><div><div className="eyebrow">ZENX GROUPS</div><h2>Новая группа</h2></div><button type="button" className="icon-btn" onClick={() => setShowCreateGroup(false)} disabled={groupBusy}><X size={17}/></button></header><form onSubmit={createGroup}><label className="group-title-field"><span>Название группы</span><input value={groupTitle} onChange={event => setGroupTitle(event.target.value)} placeholder="Например, Команда" maxLength={60} minLength={2} required/></label><div className="group-member-heading"><b>Участники</b><span>{groupMemberIds.length} выбрано</span></div><div className="people-list group-member-list">{people.map(person => <label className={`group-member-option ${groupMemberIds.includes(person.id) ? 'selected' : ''}`} key={person.id}><input type="checkbox" checked={groupMemberIds.includes(person.id)} onChange={event => setGroupMemberIds(current => event.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))}/><UserAvatar className="avatar" name={person.display_name} avatarUrl={person.avatar_url}/><span className="group-member-copy"><b>{person.display_name}</b><small>@{person.username}</small></span><span className="group-member-check"><Check size={14}/></span></label>)}{!people.length && <div className="empty-state">Пока некого добавить. Сначала пригласи людей в ZENX.</div>}</div><button className="profile-save group-submit" type="submit" disabled={groupBusy || !groupTitle.trim() || groupMemberIds.length === 0}>{groupBusy ? 'Создаю группу…' : `Создать группу · ${groupMemberIds.length}`}</button></form></section></div>}
   </div>;
 }
