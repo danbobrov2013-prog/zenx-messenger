@@ -20,7 +20,7 @@ export function isNativePushBuildConfigured(): boolean {
 function getDeviceLabel(): string {
   const userAgent = navigator.userAgent;
   const model = userAgent.match(/;\s*([^;)]+)\s+Build\//i)?.[1]?.trim();
-  return (model ? \`Android · \${model}\` : 'Android device').slice(0, 120);
+  return ('Android · ' + (model || 'device')).slice(0, 120);
 }
 
 async function saveToken(
