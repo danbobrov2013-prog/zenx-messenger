@@ -21,7 +21,7 @@ begin
   if v_me is null then
     raise exception 'Authentication required';
   end if;
-  if p_role not in ('admin', 'member') then
+  if p_role is null or p_role not in ('admin', 'member') then
     raise exception 'Role must be admin or member';
   end if;
   if p_member_id is null or p_member_id = v_me then
