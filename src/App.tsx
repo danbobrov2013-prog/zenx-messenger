@@ -826,11 +826,22 @@ export default function App() {
           const body = !showMessagePreviews || isAttachment
             ? 'Тебе пришло новое сообщение.'
             : next.body.slice(0, 120);
-          try {
-            const notification = new Notification('Новое сообщение в ZENX', {
+          void (async () => {
+            const options: NotificationOptions = {
               body,
               tag: 'zenx-message-' + next.conversation_id,
-            });
+              icon: new URL('zenx-icon.svg', window.location.href).href,
+              badge: new URL('zenx-icon.svg', window.location.href).href,
+              data: { conversationId: next.conversation_id },
+            };
+            if ('serviceWorker' in navigator) {
+              const registration = await navigator.serviceWorker.ready;
+              if (typeof registration.showNotification === 'function') {
+                await registration.showNotification('Новое сообщение в ZENX', options);
+                return;
+              }
+            }
+            const notification = new Notification('Новое сообщение в ZENX', options);
             notification.onclick = () => {
               window.focus();
               setActiveId(next.conversation_id);
@@ -838,9 +849,7 @@ export default function App() {
               setMobileChat(true);
               notification.close();
             };
-          } catch (error) {
-            console.warn('ZENX notification failed:', error);
-          }
+          })().catch(error => console.warn('ZENX notification failed:', error));
         }
 
         setChats(existing => existing.map(chat => {
@@ -908,6 +917,20 @@ export default function App() {
 
   useEffect(() => { localStorage.setItem('zenx-theme', theme); }, [theme]);
   useEffect(() => { localStorage.setItem('zenx-chat-wallpaper', chatWallpaper); }, [chatWallpaper]);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const handleWorkerMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; conversationId?: string } | null;
+      if (data?.type !== 'ZENX_OPEN_CONVERSATION' || !data.conversationId) return;
+      setActiveId(data.conversationId);
+      setActiveTab('chats');
+      setMobileChat(true);
+      setNotice('');
+    };
+    navigator.serviceWorker.addEventListener('message', handleWorkerMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleWorkerMessage);
+  }, []);
 
   const favoriteChat = chats.find(chat => chat.kind === 'saved') ?? null;
   const current = chats.find(chat => chat.id === activeId) ?? null;
