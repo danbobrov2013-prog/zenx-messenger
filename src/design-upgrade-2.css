@@ -159,3 +159,32 @@
 
 /* Call diagnostics and recoverable failures. */
 .call-error-message{display:block;max-width:320px;margin:8px auto 0;padding:9px 11px;border:1px solid #ff829044;border-radius:11px;background:#e95e7514;color:#ffc0ca;font-size:11px;line-height:1.45;text-align:center}
+
+
+/* Group moderation controls — owner/admin actions */
+.shell.design-v2 .group-manage-modal{width:min(560px,calc(100vw - 24px))}
+.shell.design-v2 .group-member-static{cursor:default}
+.shell.design-v2 .group-member-static:hover{border-color:#ffffff16;background:#ffffff06}
+.shell.design-v2 .group-member-role{flex:none;padding:5px 8px;border:1px solid #ffffff16;border-radius:999px;background:#ffffff08;color:#aeb6c8;font-size:9px;font-weight:800;white-space:nowrap}
+.shell.design-v2 .group-member-role.owner{border-color:#e6c45a55;background:#e6c45a16;color:#f1d77d}
+.shell.design-v2 .group-member-role.admin{border-color:#a995ff55;background:#a995ff16;color:#cbbdff}
+.shell.design-v2 .group-member-moderation-actions{display:flex;align-items:center;gap:5px;flex:none}
+.shell.design-v2 .group-member-remove,.shell.design-v2 .group-member-role-action{min-height:32px;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 8px;border:1px solid #ffffff18;border-radius:10px;background:#ffffff08;color:#aeb8cb;font-size:9px;font-weight:800;white-space:nowrap}
+.shell.design-v2 .group-member-remove{width:32px;padding:0;border-color:#f27b8838;background:#f27b8810;color:#f3a0a8}
+.shell.design-v2 .group-member-role-action{border-color:#a995ff38;background:#a995ff10;color:#c4b5ff}
+.shell.design-v2 .group-member-remove:hover:not(:disabled){border-color:#f27b8890;background:#f27b8820}
+.shell.design-v2 .group-member-role-action:hover:not(:disabled){border-color:#a995ff88;background:#a995ff22}
+.shell.design-v2 .group-member-remove:disabled,.shell.design-v2 .group-member-role-action:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:650px){
+ .shell.design-v2 .group-manage-modal{max-height:86vh}
+ .shell.design-v2 .group-member-static{gap:7px;padding:7px}
+ .shell.design-v2 .group-member-static .avatar{width:35px;height:35px}
+ .shell.design-v2 .group-member-role{padding:4px 6px;font-size:8px}
+ .shell.design-v2 .group-member-moderation-actions{gap:4px}
+ .shell.design-v2 .group-member-remove{width:30px;min-height:30px}
+ .shell.design-v2 .group-member-role-action{min-height:30px;padding-inline:6px;font-size:8px}
+}
+@media(max-width:380px){
+ .shell.design-v2 .group-member-role-action span{display:none}
+ .shell.design-v2 .group-member-role-action{width:30px;padding:0}
+}
