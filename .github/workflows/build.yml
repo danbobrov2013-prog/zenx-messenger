@@ -41,9 +41,35 @@ jobs:
           VITE_SUPABASE_URL: https://zfcbatcwekihlrkqiryb.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_-9Q-Zk1NzP1TEECRoaitw_1KpT723e
           VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
+          VITE_FCM_ENABLED: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 != '' }}
 
       - name: Generate native Android project
         run: npx cap add android
+
+      - name: Add Firebase Android configuration (optional)
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "Firebase configuration not supplied; Android FCM will remain disabled."
+            exit 0
+          fi
+          mkdir -p android/app
+          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("android/app/google-services.json").read_text())
+          clients = config.get("client", [])
+          package_names = [
+              item.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for item in clients
+          ]
+          if "com.zenx.messenger" not in package_names:
+              raise SystemExit("google-services.json must contain Android package com.zenx.messenger")
+          print("Firebase Android configuration validated.")
+          PY
+
 
 
       - name: Add camera and microphone permissions
@@ -56,6 +82,7 @@ jobs:
               "android.permission.CAMERA",
               "android.permission.RECORD_AUDIO",
               "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.POST_NOTIFICATIONS",
           ]
           for permission in permissions:
               tag = f'<uses-permission android:name="{permission}" />'
