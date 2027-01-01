@@ -39,7 +39,8 @@ jobs:
         run: npm run build
         env:
           VITE_SUPABASE_URL: https://zfcbatcwekihlrkqiryb.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_-9Q-Zk1Nz2P1TEECRoaitw_1KpT723e
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_-9Q-Zk1NzP1TEECRoaitw_1KpT723e
+          VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
 
       - name: Generate native Android project
         run: npx cap add android
