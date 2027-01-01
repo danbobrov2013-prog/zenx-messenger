@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'zenx-messenger-';
-const CACHE = 'zenx-messenger-v4';
+const CACHE = 'zenx-messenger-v5';
 const BASE = self.registration.scope;
 const INDEX_URL = new URL('index.html', BASE).href;
 const CORE_URLS = [
@@ -84,6 +84,46 @@ self.addEventListener('fetch', event => {
   })());
 });
 
+
+self.addEventListener('push', event => {
+  event.waitUntil((async () => {
+    let payload = {};
+    try {
+      payload = event.data ? event.data.json() : {};
+    } catch {
+      payload = {};
+    }
+
+    const conversationId = typeof payload.conversationId === 'string'
+      ? payload.conversationId
+      : '';
+    if (!conversationId) return;
+
+    const windows = await self.clients.matchAll({
+      type: 'window',
+      includeUncontrolled: true,
+    });
+    const hasVisibleApp = windows.some(client => client.visibilityState === 'visible');
+    if (hasVisibleApp) return;
+
+    const title = typeof payload.title === 'string' && payload.title.length <= 80
+      ? payload.title
+      : 'Новое сообщение в ZENX';
+    const body = typeof payload.body === 'string' && payload.body.length <= 140
+      ? payload.body
+      : 'Тебе пришло новое сообщение.';
+
+    await self.registration.showNotification(title, {
+      body,
+      icon: new URL('zenx-icon.svg', BASE).href,
+      badge: new URL('zenx-icon.svg', BASE).href,
+      tag: 'zenx-conversation-' + conversationId,
+      renotify: false,
+      data: { conversationId },
+    });
+  })());
+});
+
 self.addEventListener('notificationclick', event => {
   const conversationId = event.notification?.data?.conversationId;
   event.notification?.close();
@@ -98,6 +138,8 @@ self.addEventListener('notificationclick', event => {
         return;
       }
     }
-    await self.clients.openWindow(BASE);
+    const target = new URL(BASE);
+    if (conversationId) target.searchParams.set('openConversation', conversationId);
+    await self.clients.openWindow(target.href);
   })());
 });
