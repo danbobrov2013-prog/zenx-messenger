@@ -26,6 +26,6 @@
     "@capacitor/cli": "^7.4.3",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "@types/three": "^0.180.0"
+    "@types/three": "^0.188.0"
   }
 }
