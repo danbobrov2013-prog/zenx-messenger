@@ -12,6 +12,29 @@ type SignalRow = {
 
 export type CallStatus = 'idle' | 'calling' | 'incoming' | 'connecting' | 'connected' | 'ended';
 
+function describeCallError(error: unknown, withVideo: boolean): string {
+  const candidate = error as { name?: string; message?: string };
+  const name = candidate?.name ?? '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return withVideo
+      ? 'Нет доступа к камере или микрофону. Разреши оба доступа для ZENX в настройках браузера.'
+      : 'Нет доступа к микрофону. Разреши доступ для ZENX в настройках браузера.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return withVideo ? 'Не найдены камера или микрофон.' : 'Не найден микрофон.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Камера или микрофон уже используются другим приложением.';
+  }
+  if (name === 'SecurityError') {
+    return 'Браузер запретил доступ к медиаустройствам. Проверь защищённое соединение и разрешения сайта.';
+  }
+  if (name === 'AbortError') return 'Запуск медиаустройства был прерван. Попробуй ещё раз.';
+  if (name === 'NotSupportedError') return 'Этот браузер не поддерживает нужный режим звонка.';
+  const message = candidate?.message?.trim();
+  return message ? `Не удалось подключить звонок: ${message}` : 'Не удалось подключить звонок. Попробуй ещё раз.';
+}
+
 export function useWebRTCCall(
   client: SupabaseClient | null,
   userId: string | undefined,
@@ -19,6 +42,7 @@ export function useWebRTCCall(
   recipientId: string | undefined,
 ) {
   const [status, setStatus] = useState<CallStatus>('idle');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [videoEnabled, setVideoEnabled] = useState(false);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
@@ -36,7 +60,9 @@ export function useWebRTCCall(
   useEffect(() => { statusRef.current = status; }, [status]);
 
   const sendSignal = useCallback(async (event_type: SignalRow['event_type'], payload: Record<string, any> = {}) => {
-    if (!client || !userId || !conversationId || !recipientId) return;
+    if (!client || !userId || !conversationId || !recipientId) {
+      throw new Error('Сигнализация звонков недоступна. Открой личный чат и проверь подключение.');
+    }
     const { error } = await client.from('call_signals').insert({
       conversation_id: conversationId,
       sender_id: userId,
@@ -44,7 +70,7 @@ export function useWebRTCCall(
       event_type,
       payload,
     });
-    if (error) console.error('ZENX call signal:', error.message);
+    if (error) throw new Error(error.message || 'Не удалось передать сигнал звонка.');
   }, [client, userId, conversationId, recipientId]);
 
   const stopMedia = useCallback(() => {
@@ -72,7 +98,7 @@ export function useWebRTCCall(
       if (incoming) { remoteRef.current = incoming; setRemoteStream(incoming); }
     };
     peer.onicecandidate = event => {
-      if (event.candidate) void sendSignal('ice', { candidate: event.candidate.toJSON() });
+      if (event.candidate) void sendSignal('ice', { candidate: event.candidate.toJSON() }).catch(error => { setErrorMessage(describeCallError(error, Boolean(stream.getVideoTracks().length))); });
     };
     let disconnectTimer: number | null = null;
     peer.onconnectionstatechange = () => {
@@ -85,6 +111,7 @@ export function useWebRTCCall(
         if (disconnectTimer === null) {
           disconnectTimer = window.setTimeout(() => {
             if (peer.connectionState === 'disconnected') {
+              setErrorMessage('Соединение потеряно. Проверь интернет и попробуй позвонить ещё раз.');
               stopMedia();
               setStatus('ended');
             }
@@ -93,6 +120,7 @@ export function useWebRTCCall(
       } else if (peer.connectionState === 'failed') {
         if (disconnectTimer !== null) window.clearTimeout(disconnectTimer);
         disconnectTimer = null;
+        setErrorMessage('Не удалось установить WebRTC-соединение. Возможно, сеть блокирует прямое подключение.');
         stopMedia();
         setStatus('ended');
       }
@@ -102,7 +130,8 @@ export function useWebRTCCall(
 
   const startCall = useCallback(async (withVideo: boolean) => {
     if (!client || !userId || !conversationId || !recipientId || busyRef.current || statusRef.current !== 'idle') return;
-    if (!navigator.mediaDevices?.getUserMedia) { setStatus('ended'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setErrorMessage('Браузер не предоставляет доступ к микрофону и камере.'); setStatus('ended'); return; }
+    setErrorMessage(null);
     busyRef.current = true;
     try {
       setVideoEnabled(withVideo);
@@ -115,7 +144,8 @@ export function useWebRTCCall(
       setCallerId(userId);
       setStatus('calling');
     } catch (error) {
-      console.error(error);
+      console.error('ZENX call start failed:', error);
+      setErrorMessage(describeCallError(error, withVideo));
       stopMedia();
       setStatus('ended');
     }
@@ -125,6 +155,7 @@ export function useWebRTCCall(
   const acceptCall = useCallback(async () => {
     const offerRow = pendingOfferRef.current;
     if (!offerRow || !navigator.mediaDevices?.getUserMedia || busyRef.current) return;
+    setErrorMessage(null);
     busyRef.current = true;
     try {
       const withVideo = Boolean(offerRow.payload.video);
@@ -141,7 +172,8 @@ export function useWebRTCCall(
       setCallerId(offerRow.sender_id);
       setStatus('connecting');
     } catch (error) {
-      console.error(error);
+      console.error('ZENX call accept failed:', error);
+      setErrorMessage(describeCallError(error, Boolean(offerRow.payload.video)));
       stopMedia();
       setStatus('ended');
     }
@@ -149,10 +181,33 @@ export function useWebRTCCall(
   }, [makePeer, sendSignal, stopMedia]);
 
   const endCall = useCallback(async (reject = false) => {
-    if (status !== 'idle') await sendSignal(reject ? 'reject' : 'hangup');
+    if (status !== 'idle') {
+      try { await sendSignal(reject ? 'reject' : 'hangup'); }
+      catch (error) { console.error('ZENX call end signal:', error); }
+    }
     stopMedia();
     setCallerId(null);
+    setErrorMessage(null);
     setStatus('idle');
+  }, [status, sendSignal, stopMedia]);
+
+  useEffect(() => {
+    if (status !== 'calling' && status !== 'incoming' && status !== 'connecting') return;
+    const timeoutMs = status === 'calling' ? 45000 : status === 'incoming' ? 60000 : 35000;
+    const timer = window.setTimeout(() => {
+      if (statusRef.current !== status) return;
+      const message = status === 'calling'
+        ? 'Нет ответа. Вызов завершён по тайм-ауту.'
+        : status === 'incoming'
+          ? 'Время ожидания входящего вызова истекло.'
+          : 'Не удалось установить соединение за отведённое время.';
+      setErrorMessage(message);
+      void sendSignal(status === 'incoming' ? 'reject' : 'hangup').catch(error => console.error('ZENX call timeout signal:', error));
+      stopMedia();
+      setCallerId(null);
+      setStatus('ended');
+    }, timeoutMs);
+    return () => window.clearTimeout(timer);
   }, [status, sendSignal, stopMedia]);
 
   useEffect(() => {
@@ -178,6 +233,7 @@ export function useWebRTCCall(
         if (peerRef.current?.remoteDescription) await peerRef.current.addIceCandidate(new RTCIceCandidate(raw.payload.candidate));
         else pendingIceRef.current.push(raw.payload.candidate);
       } else if (raw.event_type === 'hangup' || raw.event_type === 'reject') {
+        setErrorMessage(raw.event_type === 'reject' ? 'Собеседник отклонил вызов.' : 'Собеседник завершил вызов.');
         stopMedia();
         setCallerId(null);
         setStatus('ended');
@@ -198,7 +254,7 @@ export function useWebRTCCall(
         filter: `recipient_id=eq.${userId}`,
       }, payload => {
         const row = payload.new as SignalRow;
-        signalQueue = signalQueue.then(() => processSignal(row)).catch(error => console.error('ZENX call signal:', error));
+        signalQueue = signalQueue.then(() => processSignal(row)).catch(error => { console.error('ZENX call signal:', error); setErrorMessage(describeCallError(error, videoEnabled)); stopMedia(); setStatus('ended'); });
       })
       .subscribe();
 
@@ -221,7 +277,7 @@ export function useWebRTCCall(
       stopMedia();
       setStatus('idle');
     };
-  }, [client, userId, conversationId, recipientId, stopMedia]);
+  }, [client, userId, conversationId, recipientId, stopMedia, videoEnabled]);
 
   const toggleMute = useCallback(() => {
     const track = localRef.current?.getAudioTracks()[0];
@@ -232,5 +288,5 @@ export function useWebRTCCall(
     if (track) { track.enabled = !track.enabled; setCameraOff(!track.enabled); }
   }, []);
 
-  return { status, videoEnabled, muted, cameraOff, localStream, remoteStream, callerId, startCall, acceptCall, endCall, toggleMute, toggleCamera };
+  return { status, errorMessage, videoEnabled, muted, cameraOff, localStream, remoteStream, callerId, startCall, acceptCall, endCall, toggleMute, toggleCamera };
 }
