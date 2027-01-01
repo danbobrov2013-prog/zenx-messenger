@@ -2743,7 +2743,7 @@ export default function App() {
     </motion.form>
   </div>;
 
-  return <div className={`shell theme-${theme} font-${messageFont} wallpaper-${chatWallpaper} ${reducedMotion ? "reduced-motion" : ""} ${compactMode ? "compact-mode" : ""} ${activeTab === 'chats' && mobileChat ? 'mobile-chat' : ''}`}>
+  return <div className={`shell design-v2 theme-${theme} font-${messageFont} wallpaper-${chatWallpaper} ${reducedMotion ? "reduced-motion" : ""} ${compactMode ? "compact-mode" : ""} ${activeTab === 'chats' && mobileChat ? 'mobile-chat' : ''}`}>
     <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden onChange={uploadAvatar}/>
     <aside className="rail"><div className="brand"><Sparkles size={25}/></div><div className="rail-bottom"><button className="rail-btn" onClick={signOut} title="Вийти"><LogOut/></button><UserAvatar className="profile-mini" name={profile?.display_name ?? session.user.email ?? 'Z'} avatarUrl={currentAvatarUrl}/></div></aside>
     {activeTab === 'chats' && <section className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
