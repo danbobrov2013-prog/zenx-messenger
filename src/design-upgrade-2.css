@@ -149,3 +149,9 @@
 }
 @media(max-width:380px){.shell.design-v2 .contacts-quick-actions>button{padding:9px;gap:6px}.shell.design-v2 .contacts-quick-actions b{font-size:9px}.shell.design-v2 .bottom-nav button span{font-size:7px}.shell.design-v2 .bottom-nav button svg{width:18px;height:18px}}
 @media(prefers-reduced-motion:reduce){.shell.design-v2 .contacts-quick-actions>button,.shell.design-v2 .contact-card,.shell.design-v2 .recent-call-row,.shell.design-v2 .toggle-switch{transition:none!important}}
+
+/* Lazy 3D module placeholder while the Three.js chunk loads. */
+.gift-3d-loading{width:112px;height:92px;display:grid;place-items:center;border-radius:18px;background:radial-gradient(circle,#a995ff1f,transparent 68%);color:#c4b3ff;font-size:28px;animation:gift-loading-pulse 1.5s ease-in-out infinite}
+.gift-detail-stage .gift-3d-loading{width:210px;height:180px}
+@keyframes gift-loading-pulse{50%{opacity:.48;transform:scale(.96)}}
+@media(prefers-reduced-motion:reduce){.gift-3d-loading{animation:none}}
