@@ -31,6 +31,40 @@ const parseGiftMessage = (body: string): GiftMessagePayload | null => {
     return value as GiftMessagePayload;
   } catch { return null; }
 };
+const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY ?? '').trim();
+
+function decodeVapidPublicKey(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+  const binary = window.atob(padded);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+function encodePushKey(value: ArrayBuffer): string {
+  const bytes = new Uint8Array(value);
+  const binary = String.fromCharCode(...bytes);
+  return window.btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+}
+
+async function persistPushSubscription(
+  client: SupabaseClient,
+  userId: string,
+  subscription: PushSubscription,
+): Promise<void> {
+  const p256dh = subscription.getKey('p256dh');
+  const auth = subscription.getKey('auth');
+  if (!p256dh || !auth || !subscription.endpoint) {
+    throw new Error('Браузер вернул неполную Push-подписку. Попробуй ещё раз.');
+  }
+  const { error } = await client.from('push_subscriptions').upsert({
+    user_id: userId,
+    endpoint: subscription.endpoint,
+    p256dh: encodePushKey(p256dh),
+    auth: encodePushKey(auth),
+    user_agent: navigator.userAgent.slice(0, 512),
+  }, { onConflict: 'endpoint' });
+  if (error) throw error;
+}
 const CHAT_MESSAGE_PAGE_SIZE = 60;
 const giftFallback: GiftItem[] = [{code:'spark',title:'Іскра',emoji:'✨',price:5},{code:'heart',title:'Серце',emoji:'💜',price:10},{code:'flower',title:'Квітка',emoji:'🌷',price:15},{code:'star',title:'Зірка',emoji:'⭐',price:20},{code:'rocket',title:'Ракета',emoji:'🚀',price:35},{code:'crown',title:'Корона',emoji:'👑',price:50}];
 
