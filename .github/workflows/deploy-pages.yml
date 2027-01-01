@@ -40,13 +40,25 @@ jobs:
           VITE_SUPABASE_URL: https://zfcbatcwekihlrkqiryb.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_-9Q-Zk1Nz2P1TEECRoaitw_1KpT723e
       - name: Configure GitHub Pages
+        id: pages
         uses: actions/configure-pages@v5
+        continue-on-error: true
         with:
           enablement: true
       - name: Upload Pages artifact
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.pages.outcome == 'success'
         uses: actions/deploy-pages@v4
+      - name: Save web build when Pages is not enabled
+        if: steps.pages.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZENX-MESSENGER-WEB
+          path: dist
+          if-no-files-found: error
+          retention-days: 30
