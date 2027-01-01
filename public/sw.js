@@ -83,3 +83,21 @@ self.addEventListener('fetch', event => {
     return response;
   })());
 });
+
+self.addEventListener('notificationclick', event => {
+  const conversationId = event.notification?.data?.conversationId;
+  event.notification?.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windows) {
+      if ('focus' in client) {
+        await client.focus();
+        if (conversationId) {
+          client.postMessage({ type: 'ZENX_OPEN_CONVERSATION', conversationId });
+        }
+        return;
+      }
+    }
+    await self.clients.openWindow(BASE);
+  })());
+});
