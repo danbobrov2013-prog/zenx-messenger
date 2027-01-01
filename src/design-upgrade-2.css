@@ -155,3 +155,7 @@
 .gift-detail-stage .gift-3d-loading{width:210px;height:180px}
 @keyframes gift-loading-pulse{50%{opacity:.48;transform:scale(.96)}}
 @media(prefers-reduced-motion:reduce){.gift-3d-loading{animation:none}}
+
+
+/* Call diagnostics and recoverable failures. */
+.call-error-message{display:block;max-width:320px;margin:8px auto 0;padding:9px 11px;border:1px solid #ff829044;border-radius:11px;background:#e95e7514;color:#ffc0ca;font-size:11px;line-height:1.45;text-align:center}
