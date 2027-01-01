@@ -43,7 +43,7 @@ function decodeVapidPublicKey(value: string): Uint8Array {
 function encodePushKey(value: ArrayBuffer): string {
   const bytes = new Uint8Array(value);
   const binary = String.fromCharCode(...bytes);
-  return window.btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
 async function persistPushSubscription(
