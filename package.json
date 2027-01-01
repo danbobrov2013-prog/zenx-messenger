@@ -20,7 +20,7 @@
     "lucide-react": "latest",
     "framer-motion": "latest",
     "@supabase/supabase-js": "latest",
-    "three": "^0.180.0",
+    "three": "^0.188.0",
     "@capacitor/push-notifications": "^7.0.2"
   },
   "devDependencies": {
