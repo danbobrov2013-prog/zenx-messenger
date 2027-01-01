@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward, RotateCcw, Pause, Play, Volume2, VolumeX, Zap } from 'lucide-react';
-import type { Session } from '@supabase/supabase-js';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
 import { useWebRTCCall } from './useWebRTCCall';
@@ -190,6 +190,7 @@ export default function App() {
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [profileStatus, setProfileStatus] = useState(() => localStorage.getItem('zenx-profile-status') || 'На связи');
   const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem('zenx-notifications') === 'on');
+  const [pushSubscriptionActive, setPushSubscriptionActive] = useState(false);
   const [enterToSend, setEnterToSend] = useState(() => localStorage.getItem('zenx-enter-to-send') !== 'off');
   const [showMessagePreviews, setShowMessagePreviews] = useState(() => localStorage.getItem('zenx-message-previews') !== 'off');
   const [showOnlineStatus, setShowOnlineStatus] = useState(() => localStorage.getItem('zenx-online-status') !== 'off');
@@ -540,13 +541,23 @@ export default function App() {
   async function sendGift(item: GiftItem) {
     if (!supabase || !current || !session?.user.id) return;
     setGiftBusy(true); setNotice('');
-    const { error } = await supabase.rpc('send_gift', {
+    const { data: giftId, error } = await supabase.rpc('send_gift', {
       p_conversation_id: current.id,
       p_gift_code: item.code,
       p_note: giftNote.trim() || null,
     });
     if (error) setNotice(error.message);
     else {
+      if (giftId) {
+        const { data: giftMessage, error: lookupError } = await supabase.from('messages')
+          .select('id,conversation_id')
+          .eq('conversation_id', current.id)
+          .eq('sender_id', session.user.id)
+          .ilike('body', \`%\${giftId}%\`)
+          .maybeSingle();
+        if (lookupError) console.warn('ZENX gift push lookup failed:', lookupError);
+        else if (giftMessage) notifyNewMessage(giftMessage as Pick<Message, 'id' | 'conversation_id'>);
+      }
       setNotice('Подарунок «' + item.title + '» надіслано!');
       if (soundEnabled) playUiSound('gift');
       setGiftNote('');
@@ -677,23 +688,86 @@ export default function App() {
   }
 
   async function toggleNotifications() {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId) {
+      setNotice('Сначала войди в аккаунт ZENX.');
+      return;
+    }
+
     if (notificationsEnabled) {
-      localStorage.setItem('zenx-notifications', 'off');
-      setNotificationsEnabled(false);
+      try {
+        const registration = 'serviceWorker' in navigator
+          ? await navigator.serviceWorker.getRegistration()
+          : undefined;
+        const subscription = await registration?.pushManager?.getSubscription();
+        if (subscription) {
+          const { error } = await client.from('push_subscriptions')
+            .delete()
+            .eq('user_id', userId)
+            .eq('endpoint', subscription.endpoint);
+          if (error) throw error;
+          await subscription.unsubscribe();
+        }
+        localStorage.setItem('zenx-notifications', 'off');
+        setNotificationsEnabled(false);
+        setPushSubscriptionActive(false);
+        setNotice('Push-уведомления отключены на этом устройстве.');
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'Не удалось отключить Push.');
+      }
       return;
     }
-    if (typeof Notification === 'undefined') {
-      setNotice('Системные уведомления не поддерживаются этим браузером.');
+
+    if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setNotice('Это устройство или браузер не поддерживает Web Push. Открой ZENX в поддерживаемом браузере.');
       return;
     }
-    const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    if (permission !== 'granted') {
-      setNotice('Разреши уведомления для ZENX в настройках браузера.');
+    if (!window.isSecureContext) {
+      setNotice('Для Push требуется защищённое HTTPS-соединение.');
       return;
     }
-    localStorage.setItem('zenx-notifications', 'on');
-    setNotificationsEnabled(true);
-    setNotice('Системные уведомления включены.');
+    if (!VAPID_PUBLIC_KEY) {
+      setNotice('Web Push ещё не настроен: добавь VITE_VAPID_PUBLIC_KEY в настройки сборки.');
+      return;
+    }
+
+    let createdHere = false;
+    let subscription: PushSubscription | null = null;
+    try {
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setNotice('Разреши уведомления для ZENX в настройках браузера.');
+        return;
+      }
+
+      const applicationServerKey = decodeVapidPublicKey(VAPID_PUBLIC_KEY);
+      if (applicationServerKey.length !== 65) {
+        throw new Error('VAPID public key имеет неверный формат.');
+      }
+      const registration = await navigator.serviceWorker.ready;
+      subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey as unknown as BufferSource,
+        });
+        createdHere = true;
+      }
+
+      await persistPushSubscription(client, userId, subscription);
+      localStorage.setItem('zenx-notifications', 'on');
+      setNotificationsEnabled(true);
+      setPushSubscriptionActive(true);
+      setNotice('Push-подписка этого устройства сохранена.');
+    } catch (error) {
+      if (createdHere && subscription) {
+        try { await subscription.unsubscribe(); } catch { /* Keep the original registration error. */ }
+      }
+      setNotice(error instanceof Error ? error.message : 'Не удалось подключить Push-уведомления.');
+    }
   }
   function toggleEnterToSend() {
     setEnterToSend(value => { localStorage.setItem('zenx-enter-to-send', value ? 'off' : 'on'); return !value; });
@@ -817,6 +891,7 @@ export default function App() {
         if (
           payload.eventType === 'INSERT' &&
           notificationsEnabled &&
+          !pushSubscriptionActive &&
           document.hidden &&
           next.sender_id !== userId &&
           !(activeTab === 'chats' && next.conversation_id === activeId) &&
@@ -893,7 +968,7 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
       void client.removeChannel(channel);
     };
-  }, [session?.user?.id, loadChats, refreshUnreadCounts, notificationsEnabled, activeId, activeTab, showMessagePreviews]);
+  }, [session?.user?.id, loadChats, refreshUnreadCounts, notificationsEnabled, pushSubscriptionActive, activeId, activeTab, showMessagePreviews]);
 
   useEffect(() => {
     const client = supabase;
@@ -918,6 +993,45 @@ export default function App() {
 
   useEffect(() => { localStorage.setItem('zenx-theme', theme); }, [theme]);
   useEffect(() => { localStorage.setItem('zenx-chat-wallpaper', chatWallpaper); }, [chatWallpaper]);
+
+  useEffect(() => {
+    let alive = true;
+    const client = supabase;
+    const userId = session?.user.id;
+    if (
+      !notificationsEnabled ||
+      !client ||
+      !userId ||
+      !VAPID_PUBLIC_KEY ||
+      typeof Notification === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window)
+    ) {
+      setPushSubscriptionActive(false);
+      return () => { alive = false; };
+    }
+
+    void (async () => {
+      if (Notification.permission !== 'granted') {
+        if (alive) setPushSubscriptionActive(false);
+        return;
+      }
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        if (alive) setPushSubscriptionActive(false);
+        return;
+      }
+      await persistPushSubscription(client, userId, subscription);
+      if (alive) setPushSubscriptionActive(true);
+    })().catch(error => {
+      console.warn('ZENX Push subscription sync failed:', error);
+      if (alive) setPushSubscriptionActive(false);
+    });
+
+    return () => { alive = false; };
+  }, [notificationsEnabled, session?.user.id]);
+
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -1490,7 +1604,40 @@ export default function App() {
     }
   }
 
-  async function signOut() { if (supabase) await supabase.auth.signOut(); }
+  function notifyNewMessage(message: Pick<Message, 'id' | 'conversation_id'>) {
+    const client = supabase;
+    if (!client) return;
+    void client.functions.invoke('send-push-notification', {
+      body: { conversationId: message.conversation_id, messageId: message.id },
+    }).then(({ error }) => {
+      if (error) console.warn('ZENX Push invocation failed:', error.message);
+    }).catch(error => console.warn('ZENX Push request failed:', error));
+  }
+
+  async function signOut() {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (client && userId && 'serviceWorker' in navigator) {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager?.getSubscription();
+        if (subscription) {
+          const { error } = await client.from('push_subscriptions')
+            .delete()
+            .eq('user_id', userId)
+            .eq('endpoint', subscription.endpoint);
+          if (error) console.warn('ZENX Push unregistration failed:', error);
+          await subscription.unsubscribe();
+        }
+      } catch (error) {
+        console.warn('ZENX Push cleanup failed during sign-out:', error);
+      }
+    }
+    localStorage.setItem('zenx-notifications', 'off');
+    setNotificationsEnabled(false);
+    setPushSubscriptionActive(false);
+    if (client) await client.auth.signOut();
+  }
 
   async function signOutOtherSessions() {
     if (!supabase || sessionActionBusy) return;
@@ -2031,6 +2178,7 @@ export default function App() {
         .single();
 
       if (error) throw new Error(`Файл загружен, но сообщение не сохранилось: ${error.message}`);
+      notifyNewMessage(data as Message);
 
       const targetLoaded = chats.some(chat => chat.id === conversationId);
       setChats(existing => existing.map(chat => chat.id === conversationId && !chat.messages.some(message => message.id === data.id)
@@ -2620,6 +2768,7 @@ export default function App() {
         .select('id,conversation_id,sender_id,body,created_at,reply_to_message_id,forwarded_from_name')
         .single();
       if (error) throw new Error(error.message);
+      notifyNewMessage(data as Message);
 
       setChats(existing => existing.map(chat => chat.id === target.id && !chat.messages.some(item => item.id === data.id)
         ? { ...chat, messages: [...chat.messages, data as Message] }
@@ -2663,6 +2812,7 @@ export default function App() {
 
       if (error) throw error;
       if (!data) throw new Error('Сервер не подтвердил отправку сообщения.');
+      notifyNewMessage(data as Message);
 
       setReplyTarget(null);
       setChats(existing => {
@@ -2746,7 +2896,7 @@ export default function App() {
         <UserAvatar className="avatar" name={chatName(chat)} avatarUrl={chatAvatarUrl(chat)}/><div className="chat-meta"><div className="chat-top"><b>{chatName(chat)}</b>{pinnedChatIds.includes(chat.id) && <Pin size={12} className="chat-pinned-mark"/>}<time>{timeLabel(chat.messages.at(-1)?.created_at ?? chat.created_at)}</time></div><div className="chat-bottom"><span>{showMessagePreviews ? chatPreview(chat.messages.at(-1)?.body) : chat.messages.length ? 'Новое сообщение' : 'Начни разговор'}</span>{(unreadCounts[chat.id] ?? 0) > 0 && <span className="chat-unread-badge" aria-label={`Непрочитанных сообщений: ${unreadCounts[chat.id]}`}>{(unreadCounts[chat.id] ?? 0) > 99 ? '99+' : unreadCounts[chat.id]}</span>}</div></div>
       </motion.button><div className="chat-row-actions"><button className="chat-pin-button" type="button" aria-label={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} title={pinnedChatIds.includes(chat.id) ? 'Відкріпити чат' : 'Закріпити чат'} aria-pressed={pinnedChatIds.includes(chat.id)} onClick={() => togglePinnedChat(chat.id)}>{pinnedChatIds.includes(chat.id) ? <PinOff size={15}/> : <Pin size={15}/>}</button><button className="chat-archive-button" type="button" aria-label={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} title={archivedChatIds.includes(chat.id) ? 'Вернуть из архива' : 'Архивировать чат'} onClick={() => toggleArchivedChat(chat.id)}>{archivedChatIds.includes(chat.id) ? <ArchiveRestore size={15}/> : <Archive size={15}/>}</button>{!showArchivedChats && <select className="chat-folder-select" aria-label={`Папка чата ${chatName(chat)}`} title="Переместить в папку" value={chatFolderMap[chat.id] || 'none'} onChange={event => assignChatFolder(chat.id,event.target.value)}><option value="none">Без папки</option>{chatFolders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select>}</div></div>)}
       {!visibleChats.length && <div className="empty-state">{busy ? 'Завантаження чатів…' : showArchivedChats ? 'Архів порожній. Архівовані чати з’являться тут.' : pinnedOnly ? 'Закріплених чатів поки немає.' : 'Поки немає чатів. Натисни +, щоб знайти людей.'}</div>}</div>
-      <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>1.9.0</b></span></div>
+      <div className="sidebar-footer"><div className="secure"><span className="pulse"/> Підключено до Supabase</div><span>ZENX MESSENGER <b>2.0.0</b></span></div>
     </section>}
     {activeTab === 'chats' ? <main className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
       {current ? <>
@@ -2864,7 +3014,7 @@ export default function App() {
         {!recentCalls.length && <div className="recent-calls-empty">Здесь появятся входящие и исходящие звонки.</div>}
       </section>
     </main> : activeTab === 'settings' ? <main className="tab-screen settings-screen">
-      <header className="tab-heading settings-heading"><div className="eyebrow"><SlidersHorizontal size={12}/> ZENX CONTROL CENTER</div><h1>Настройки</h1><p>Внешний вид, поведение чатов и приватность.</p><div className="settings-heading-meta"><span><span className="pulse"/> Параметры сохраняются на этом устройстве</span><b>ZENX 1.8</b></div></header>
+      <header className="tab-heading settings-heading"><div className="eyebrow"><SlidersHorizontal size={12}/> ZENX CONTROL CENTER</div><h1>Настройки</h1><p>Внешний вид, поведение чатов и приватность.</p><div className="settings-heading-meta"><span><span className="pulse"/> Параметры сохраняются на этом устройстве</span><b>ZENX 2.0</b></div></header>
       <section className="settings-section settings-account-card"><div className="settings-title"><UserRound size={18}/><div><b>Аккаунт и аватар</b><span>Фото, которое видят собеседники</span></div></div><div className="settings-avatar-row"><button type="button" className="settings-avatar-preview" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy} aria-label="Изменить фотографию профиля"><UserAvatar className="settings-avatar-large" name={profile?.display_name ?? session.user.email ?? 'Z'} avatarUrl={currentAvatarUrl}/><span className="settings-avatar-camera"><Camera size={14}/></span></button><div className="settings-avatar-copy"><b>{profile?.display_name ?? 'Профиль ZENX'}</b><span>@{profile?.username ?? 'загрузка'}</span><small>{avatarBusy ? 'Загружаю фотографию…' : currentAvatarUrl ? 'Эта фотография показывается в чатах и контактах' : 'Пока используются инициалы'}</small></div><button type="button" className="settings-avatar-change" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy}>{avatarBusy ? 'Загрузка…' : currentAvatarUrl ? 'Заменить' : 'Добавить фото'}</button></div></section>
       <section className="settings-section"><div className="settings-title"><Palette size={18}/><div><b>Внешний вид</b><span>Тема и читаемость сообщений</span></div></div><div className="theme-grid">
         <button className={`theme-card glass-preview ${theme === 'glass' ? 'active' : ''}`} onClick={() => setTheme('glass')}><span className="theme-swatch"><i/><i/><i/></span><b>Liquid Glass</b><small>Полупрозрачный интерфейс</small>{theme === 'glass' && <Check size={16}/>}</button>
@@ -2872,11 +3022,11 @@ export default function App() {
         <button className={`theme-card dark-preview ${theme === 'dark' ? 'active' : ''}`} onClick={() => setTheme('dark')}><span className="theme-swatch"><i/><i/><i/></span><b>Classic Dark</b><small>Строгий тёмный</small>{theme === 'dark' && <Check size={16}/>}</button>
         <button className={`theme-card light-preview ${theme === 'light' ? 'active' : ''}`} onClick={() => setTheme('light')}><span className="theme-swatch"><i/><i/><i/></span><b>Light</b><small>Светлая тема</small>{theme === 'light' && <Check size={16}/>}</button>
       </div><div className="settings-row settings-select-row"><span><Palette size={15}/> Обои в чатах</span><select value={chatWallpaper} onChange={event => setChatWallpaper(event.target.value as 'graphite' | 'midnight' | 'blue' | 'plum')}><option value="graphite">Графитовые</option><option value="midnight">Ночная тьма</option><option value="blue">Тёмно-синие</option><option value="plum">Сливовые</option></select></div><div className="settings-row settings-select-row"><span><MessageCircle size={15}/> Размер текста сообщений</span><select value={messageFont} onChange={event => changeMessageFont(event.target.value as 'small' | 'normal' | 'large')}><option value="small">Маленький</option><option value="normal">Стандартный</option><option value="large">Крупный</option></select></div></section>
-      <section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Уведомления и звук</b><span>Разрешение браузера и звук интерфейса</span></div></div><div className="settings-row"><span><Bell size={15}/> Разрешить браузерные уведомления</span><button type="button" className={`toggle-switch ${notificationsEnabled ? 'on' : ''}`} role="switch" aria-checked={notificationsEnabled} onClick={() => void toggleNotifications()}><i/></button></div><div className="settings-row"><span><Sparkles size={15}/> Звуки интерфейса</span><button type="button" className={`toggle-switch ${soundEnabled ? 'on' : ''}`} role="switch" aria-checked={soundEnabled} onClick={toggleSound}><i/></button></div><div className="settings-row settings-permission-row"><span>Разрешение браузера</span><strong>{typeof Notification === 'undefined' ? 'Недоступно' : Notification.permission === 'granted' ? 'Разрешено' : Notification.permission === 'denied' ? 'Запрещено' : 'Не запрашивалось'}</strong></div><p className="settings-note">Это разрешение браузера. Push-доставка сообщений в фоновом режиме пока не подключена.</p></section>
+      <section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Push-уведомления и звук</b><span>Фоновая доставка через Service Worker</span></div></div><div className="settings-row"><span><Bell size={15}/> Push на этом устройстве</span><button type="button" className={\`toggle-switch \${notificationsEnabled ? 'on' : ''}\`} role="switch" aria-checked={notificationsEnabled} onClick={() => void toggleNotifications()}><i/></button></div><div className="settings-row"><span><Sparkles size={15}/> Звуки интерфейса</span><button type="button" className={\`toggle-switch \${soundEnabled ? 'on' : ''}\`} role="switch" aria-checked={soundEnabled} onClick={toggleSound}><i/></button></div><div className="settings-row settings-permission-row"><span>Разрешение браузера</span><strong>{typeof Notification === 'undefined' ? 'Недоступно' : Notification.permission === 'granted' ? 'Разрешено' : Notification.permission === 'denied' ? 'Запрещено' : 'Не запрашивалось'}</strong></div><div className="settings-row settings-permission-row"><span>Подписка устройства</span><strong>{pushSubscriptionActive ? 'Push подключён' : notificationsEnabled ? 'Проверяем подписку' : 'Не подключена'}</strong></div><p className="settings-note">{pushSubscriptionActive ? 'Серверная Push-доставка активна. Текст и содержимое сообщений не включаются в уведомления.' : VAPID_PUBLIC_KEY ? 'Подключи Push переключателем выше. Нужны поддержка Web Push и разрешение браузера.' : 'Для фоновых уведомлений сначала настрой VAPID: добавь VITE_VAPID_PUBLIC_KEY в переменные сборки.'}</p></section>
       <section className="settings-section"><div className="settings-title"><MessageCircle size={18}/><div><b>Поведение чатов</b><span>Отправка и отображение сообщений</span></div></div><div className="settings-row"><span>Отправлять сообщение клавишей Enter</span><button type="button" className={`toggle-switch ${enterToSend ? 'on' : ''}`} role="switch" aria-checked={enterToSend} onClick={toggleEnterToSend}><i/></button></div><div className="settings-row"><span>Показывать текст последних сообщений</span><button type="button" className={`toggle-switch ${showMessagePreviews ? 'on' : ''}`} role="switch" aria-checked={showMessagePreviews} onClick={toggleMessagePreviews}><i/></button></div><div className="settings-row"><span>Показывать время сообщений</span><button type="button" className={`toggle-switch ${showTimestamps ? 'on' : ''}`} role="switch" aria-checked={showTimestamps} onClick={toggleTimestamps}><i/></button></div></section>
       <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Приватность и статус</b><span>Что видят другие участники</span></div></div><div className="settings-row"><span>Показывать другим, что ты в сети</span><button type="button" className={`toggle-switch ${showOnlineStatus ? 'on' : ''}`} role="switch" aria-checked={showOnlineStatus} onClick={toggleOnlineStatus}><i/></button></div><div className="settings-row"><span>Показывать чужой статус «Печатает…»</span><button type="button" className={`toggle-switch ${showTypingStatus ? 'on' : ''}`} role="switch" aria-checked={showTypingStatus} onClick={toggleTypingStatus}><i/></button></div><div className="settings-row"><span>Отправлять свой статус набора</span><button type="button" className={`toggle-switch ${shareTypingStatus ? 'on' : ''}`} role="switch" aria-checked={shareTypingStatus} onClick={toggleShareTypingStatus}><i/></button></div><div className="settings-note">Настройки независимы: скрыв свой онлайн или набор текста, ты всё равно можешь видеть статусы собеседников.</div></section>
       <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Безопасность аккаунта</b><span>Управление доступом к текущей учётной записи</span></div></div><div className="settings-row"><span>Текущий аккаунт</span><strong>{session.user.email}</strong></div><button type="button" className="settings-session-button" onClick={() => void signOutOtherSessions()} disabled={sessionActionBusy}>{sessionActionBusy ? <><LoaderCircle size={15} className="spin"/> Завершаю сеансы…</> : <><ShieldCheck size={15}/> Завершить остальные сеансы</>}</button><p className="settings-note">Текущий телефон останется подключённым. Остальные активные сеансы аккаунта будут завершены через Supabase Auth.</p></section>
-      <section className="settings-section"><div className="settings-title"><SlidersHorizontal size={18}/><div><b>Комфорт и доступность</b><span>Подстрой приложение под устройство</span></div></div><div className="settings-row"><span><Moon size={15}/> Уменьшить анимации</span><button type="button" className={`toggle-switch ${reducedMotion ? 'on' : ''}`} role="switch" aria-checked={reducedMotion} onClick={toggleReducedMotion}><i/></button></div><div className="settings-row"><span><MessageCircle size={15}/> Компактный список чатов</span><button type="button" className={`toggle-switch ${compactMode ? 'on' : ''}`} role="switch" aria-checked={compactMode} onClick={toggleCompactMode}><i/></button></div><div className="settings-row"><span><Lock size={15}/> Синхронизация сообщений</span><strong>Supabase Realtime</strong></div><div className="settings-row"><span><Info size={15}/> Версия приложения</span><strong>1.9.0</strong></div><button type="button" className="settings-reset-button" onClick={resetPreferences}>Сбросить настройки приложения</button></section>
+      <section className="settings-section"><div className="settings-title"><SlidersHorizontal size={18}/><div><b>Комфорт и доступность</b><span>Подстрой приложение под устройство</span></div></div><div className="settings-row"><span><Moon size={15}/> Уменьшить анимации</span><button type="button" className={`toggle-switch ${reducedMotion ? 'on' : ''}`} role="switch" aria-checked={reducedMotion} onClick={toggleReducedMotion}><i/></button></div><div className="settings-row"><span><MessageCircle size={15}/> Компактный список чатов</span><button type="button" className={`toggle-switch ${compactMode ? 'on' : ''}`} role="switch" aria-checked={compactMode} onClick={toggleCompactMode}><i/></button></div><div className="settings-row"><span><Lock size={15}/> Синхронизация сообщений</span><strong>Supabase Realtime</strong></div><div className="settings-row"><span><Info size={15}/> Версия приложения</span><strong>2.0.0</strong></div><button type="button" className="settings-reset-button" onClick={resetPreferences}>Сбросить настройки приложения</button></section>
     </main> : activeTab === 'gifts' ? <motion.main className="tab-screen gifts-screen" initial={reducedMotion ? false : {opacity:0,y:18,scale:.99}} animate={{opacity:1,y:0,scale:1}} transition={{duration:.38,ease:[.22,1,.36,1]}}>
       <header className="tab-heading gifts-heading"><div className="eyebrow"><Sparkles size={13}/> ZENX COLLECTIBLES</div><h1>Подарунки</h1><p>Колекційні 3D-предмети, якими можна ділитися в чатах.</p></header>
       <section className="gift-hub-hero"><div><span className="gift-hub-kicker">ТВІЙ БАЛАНС</span><strong>{walletCoins ?? '—'} <small>ZENX Coins</small></strong><p>Монети використовуються для придбання подарунків.</p></div><div className="gift-coin-orb">✦</div></section>
