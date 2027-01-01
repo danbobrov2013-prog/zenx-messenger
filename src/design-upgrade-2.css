@@ -1,0 +1,151 @@
+/* ZENX Design v2 — phase 2: contacts, settings, profile and navigation. */
+.shell.design-v2 .contacts-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;text-align:left}
+.shell.design-v2 .contacts-heading-copy{min-width:0}
+.shell.design-v2 .contacts-heading-copy .eyebrow{margin-bottom:7px;color:#ae9dff;font-size:9px;font-weight:850;letter-spacing:1.8px}
+.shell.design-v2 .contacts-heading-copy h1{margin:0;color:#f6f4ff;font-size:clamp(25px,4vw,31px);font-weight:850;letter-spacing:-1px}
+.shell.design-v2 .contacts-heading-copy p{margin:7px 0 0;color:#9099b1;font-size:11px}
+.shell.design-v2 .contacts-heading-actions{display:flex;gap:8px;flex:none}
+.shell.design-v2 .contacts-heading-actions .icon-btn{width:41px;height:41px;border:1px solid #ffffff17;border-radius:14px;background:#ffffff09;color:#cbc3eb}
+.shell.design-v2 .contacts-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;max-width:800px;margin:16px 0;padding:0;background:transparent}
+.shell.design-v2 .contacts-quick-actions>button{min-width:0;min-height:78px;display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #ffffff13;border-radius:17px;background:radial-gradient(ellipse at 0 0,#9a83ff15,transparent 65%),linear-gradient(145deg,#1a2030,#121827);color:#f2f1fa;text-align:left;transition:transform .18s,border-color .18s}
+.shell.design-v2 .contacts-quick-actions>button:hover{transform:translateY(-2px);border-color:#a995ff55}
+.shell.design-v2 .contacts-quick-actions>button>span:nth-child(2){min-width:0;flex:1;display:grid;gap:5px}
+.shell.design-v2 .contacts-quick-actions b{overflow:hidden;color:#f1efff;font-size:11px;font-weight:800;text-overflow:ellipsis}
+.shell.design-v2 .contacts-quick-actions small{color:#939bb1;font-size:9px;line-height:1.4}
+.shell.design-v2 .contacts-quick-actions>button>svg:last-child{flex:none;width:14px;color:#9299b0}
+.shell.design-v2 .contact-quick-icon{width:38px;height:38px;display:grid;place-items:center;flex:none;border-radius:13px;color:#fff;background:linear-gradient(145deg,#8979ed,#5146ab);box-shadow:0 6px 16px #6d5edb33}
+.shell.design-v2 .contact-quick-icon.calls{background:linear-gradient(145deg,#3eae89,#24745f);box-shadow:0 6px 16px #2a9b7a33}
+.shell.design-v2 .contacts-search{max-width:800px;height:47px;display:flex;align-items:center;gap:10px;padding:0 13px;margin:0 0 18px;border:1px solid #ffffff16;border-radius:14px;background:#ffffff09;color:#9ba4bb}
+.shell.design-v2 .contacts-search:focus-within{border-color:#a995ff88;box-shadow:0 0 0 3px #a995ff18}
+.shell.design-v2 .contacts-search input{min-width:0;flex:1;color:#f2f0fb;font-size:12px}
+.shell.design-v2 .contacts-search input::placeholder{color:#818aa2}
+.shell.design-v2 .contacts-search-clear{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:9px;background:#ffffff0d;color:#aeb4c5}
+.shell.design-v2 .contacts-section-title{max-width:800px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:19px 0 9px;color:#e9e7f6;font-size:12px;font-weight:850}
+.shell.design-v2 .contacts-section-title>strong{min-width:24px;height:22px;display:inline-grid;place-items:center;padding:0 7px;border:1px solid #a995ff30;border-radius:8px;background:#a995ff12;color:#c6b9ff;font-size:10px}
+.shell.design-v2 .contacts-grid{max-width:800px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:9px}
+.shell.design-v2 .contact-card{min-width:0;min-height:70px;padding:10px 12px;border:1px solid #ffffff12;border-radius:15px;background:linear-gradient(145deg,#1a2030,#131927);transition:transform .18s,border-color .18s}
+.shell.design-v2 .contact-card:hover{transform:translateY(-1px);border-color:#a995ff45}
+.shell.design-v2 .contact-card .avatar{width:43px;height:43px;border:1px solid #ffffff20;border-radius:15px}
+.shell.design-v2 .contact-copy b{color:#f1effb;font-size:11px}
+.shell.design-v2 .contact-copy span{color:#8f99b1;font-size:10px}
+.shell.design-v2 .contact-card>button{border:1px solid #a995ff40;border-radius:10px;background:#a995ff16;color:#c9bcff;font-size:10px;font-weight:800}
+.shell.design-v2 .contact-card>button:hover{border-color:#a995ff88;background:#a995ff2c}
+.shell.design-v2 .contact-empty-state{grid-column:1/-1;min-height:175px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:22px;border:1px dashed #ffffff22;border-radius:18px;background:#ffffff05;text-align:center}
+.shell.design-v2 .contact-empty-icon{width:45px;height:45px;display:grid;place-items:center;border-radius:15px;background:#a995ff17;color:#b9a9ff}
+.shell.design-v2 .contact-empty-state b{color:#e8e5f7;font-size:12px}
+.shell.design-v2 .contact-empty-state>span:not(.contact-empty-icon){max-width:300px;color:#929bb1;font-size:10px;line-height:1.5}
+.shell.design-v2 .contact-empty-state button{margin-top:5px;padding:8px 13px;border:1px solid #a995ff50;border-radius:10px;background:#a995ff18;color:#c6b8ff;font-size:10px;font-weight:750}
+.shell.design-v2 .recent-calls-section{max-width:800px;margin-top:22px;padding:1px 0 15px;scroll-margin-top:18px}
+.shell.design-v2 .recent-call-row{min-height:65px;padding:9px 11px;border:1px solid transparent;border-bottom-color:#ffffff10;border-radius:12px;transition:background .18s,border-color .18s}
+.shell.design-v2 .recent-call-row:hover{border-color:#ffffff12;background:#ffffff07}
+.shell.design-v2 .recent-call-icon{width:39px;height:39px;border:1px solid #9aabff25;border-radius:13px;background:#5879d51c;color:#91a8ff}
+.shell.design-v2 .recent-call-icon.incoming{border-color:#51d7a02c;background:#36b98518;color:#69dcae}
+.shell.design-v2 .recent-call-copy b{color:#eeeefa;font-size:11px}
+.shell.design-v2 .recent-call-copy small,.shell.design-v2 .recent-call-row time{color:#929bb2;font-size:9px}
+.shell.design-v2 .recent-calls-empty{padding:16px;border:1px dashed #ffffff1c;border-radius:14px;background:#ffffff05;color:#929bb2;font-size:10px}
+.shell.design-v2 .settings-screen{padding-bottom:34px}
+.shell.design-v2 .settings-heading{max-width:900px;margin-bottom:16px;padding-bottom:16px}
+.shell.design-v2 .settings-heading h1{margin:8px 0 5px;color:#f4f2fc;font-size:clamp(26px,4vw,31px);letter-spacing:-.9px}
+.shell.design-v2 .settings-heading p{color:#929bb1;font-size:11px}
+.shell.design-v2 .settings-heading-meta{margin-top:12px}
+.shell.design-v2 .settings-section{max-width:900px;margin-top:13px;padding:19px 20px;border:1px solid #ffffff12;border-radius:19px;background:linear-gradient(145deg,#181e2d,#111726);box-shadow:0 10px 26px #0002,inset 0 1px #ffffff08}
+.shell.design-v2 .settings-title{margin-bottom:15px}
+.shell.design-v2 .settings-title>svg{width:35px;height:35px;padding:9px;border:1px solid #a995ff2b;border-radius:12px;background:#a995ff13;color:#b9a8ff}
+.shell.design-v2 .settings-title b{color:#f0eef9;font-size:12px}
+.shell.design-v2 .settings-title span{color:#929bb2;font-size:9px}
+.shell.design-v2 .settings-row{min-height:45px;padding:10px 0;border-top-color:#ffffff10;color:#a2aac0;font-size:10px}
+.shell.design-v2 .settings-row span{color:#c9cbd8;gap:8px}
+.shell.design-v2 .settings-row span svg{color:#a997ff;flex:none}
+.shell.design-v2 .settings-row strong{max-width:53%;color:#b7a7ff;font-size:9px;text-align:right;overflow-wrap:anywhere}
+.shell.design-v2 .settings-permission-row{border-top:0;padding-top:1px}
+.shell.design-v2 .settings-note{margin:8px 0 0;color:#858fa7;font-size:9px;line-height:1.55}
+.shell.design-v2 .toggle-switch{width:44px;height:25px;flex:none;border:1px solid #ffffff1a;border-radius:999px;background:#353a48}
+.shell.design-v2 .toggle-switch i{width:17px;height:17px;background:#c4c8d5;box-shadow:0 2px 5px #0005}
+.shell.design-v2 .toggle-switch.on{border-color:#a995ff8a;background:linear-gradient(90deg,#7d69e9,#9c87ff)}
+.shell.design-v2 .toggle-switch.on i{background:#fff}
+.shell.design-v2 .settings-select-row select{min-height:34px;padding:0 10px;border:1px solid #ffffff18;border-radius:10px;background:#ffffff08;color:#e6e3f4;font:inherit;font-size:10px}
+.shell.design-v2 .settings-avatar-row{gap:14px;flex-wrap:wrap}
+.shell.design-v2 .settings-avatar-preview,.shell.design-v2 .settings-avatar-large{border-radius:20px}
+.shell.design-v2 .settings-avatar-change{min-height:36px;padding:0 13px;border:1px solid #a995ff45;border-radius:11px;background:#a995ff17;color:#c9bcff;font-size:10px;font-weight:800}
+.shell.design-v2 .settings-session-button,.shell.design-v2 .settings-reset-button{min-height:39px;border:1px solid #a995ff3b;border-radius:11px;background:#a995ff13;color:#c9bcff;font-size:10px;font-weight:800}
+.shell.design-v2 .profile-screen{padding-bottom:36px}
+.shell.design-v2 .profile-card-premium{max-width:650px;border:1px solid #ffffff19;border-radius:24px;background:radial-gradient(ellipse at 80% 0%,#9580ff20,transparent 55%),linear-gradient(145deg,#1b2131,#121827);box-shadow:0 16px 42px #0003,inset 0 1px #ffffff10}
+.shell.design-v2 .profile-cover{border-radius:17px 17px 0 0;background:radial-gradient(ellipse at 80% 20%,#a995ff54,transparent 35%),linear-gradient(120deg,#272544,#17263a)}
+.shell.design-v2 .profile-identity-copy h2{color:#f5f2ff}
+.shell.design-v2 .profile-identity-copy span{color:#a9a1cc}
+.shell.design-v2 .profile-copy-id{width:38px;height:38px;border:1px solid #a995ff40;border-radius:12px;background:#a995ff15;color:#c7baff}
+.shell.design-v2 .profile-progress-track{height:7px;overflow:hidden;border-radius:99px;background:#ffffff12}
+.shell.design-v2 .profile-progress-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7967e4,#b7a2ff);box-shadow:0 0 14px #a995ff66}
+.shell.design-v2 .profile-progress-meta{color:#9ba3b8}
+.shell.design-v2 .profile-progress-meta b{color:#c8bbff}
+.shell.design-v2 .profile-edit .auth-input-wrap,.shell.design-v2 .profile-bio-wrap{border:1px solid #ffffff18;border-radius:12px;background:#0d1320}
+.shell.design-v2 .profile-edit input,.shell.design-v2 .profile-edit textarea{color:#f0eef9}
+.shell.design-v2 .profile-edit .profile-save{min-height:44px;border:0;border-radius:12px;background:linear-gradient(110deg,#a18bff,#6e57dc);color:#fff;font-size:11px;font-weight:850}
+.shell.design-v2 .profile-edit .profile-save:disabled{opacity:.5}
+.shell.design-v2 .nav-unread-count{position:absolute;top:5px;left:calc(50% + 7px);min-width:17px;height:17px;display:inline-grid;place-items:center;padding:0 4px;border:1.5px solid #171c2b;border-radius:999px;background:#f06c87;color:#fff;font-size:8px;font-style:normal;font-weight:900;line-height:1}
+@media(max-width:1050px) and (min-width:651px){.shell.design-v2 .contacts-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){
+.shell.design-v2 .tab-screen{padding:calc(13px + env(safe-area-inset-top)) 15px calc(105px + env(safe-area-inset-bottom))}
+.shell.design-v2 .tab-heading{min-height:66px;margin:0 0 12px;padding:0 0 12px;border-bottom:1px solid #ffffff10}
+.shell.design-v2 .contacts-heading{justify-content:space-between;text-align:left}
+.shell.design-v2 .contacts-heading-copy .eyebrow{display:block}
+.shell.design-v2 .contacts-heading-copy h1{font-size:25px}
+.shell.design-v2 .contacts-heading-copy p{display:block;font-size:9px}
+.shell.design-v2 .contacts-heading-actions{right:0;gap:6px}
+.shell.design-v2 .contacts-heading-actions .icon-btn{width:36px;height:36px;border-radius:12px}
+.shell.design-v2 .contacts-quick-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.shell.design-v2 .contacts-quick-actions>button{min-height:92px;align-items:flex-start;flex-wrap:wrap;gap:8px;padding:11px;border-radius:15px}
+.shell.design-v2 .contacts-quick-actions>button>span:nth-child(2){flex-basis:calc(100% - 47px)}
+.shell.design-v2 .contacts-quick-actions b{font-size:10px}
+.shell.design-v2 .contacts-quick-actions small{font-size:8px}
+.shell.design-v2 .contact-quick-icon{width:34px;height:34px;border-radius:11px}
+.shell.design-v2 .contacts-search{height:43px;margin-bottom:14px;padding-inline:11px;border-radius:13px}
+.shell.design-v2 .contacts-search input{font-size:11px}
+.shell.design-v2 .contacts-section-title{margin:15px 1px 8px;font-size:11px}
+.shell.design-v2 .contacts-grid{grid-template-columns:1fr;gap:7px}
+.shell.design-v2 .contact-card{min-height:65px;padding:8px 10px;border-radius:13px}
+.shell.design-v2 .contact-card .avatar{width:40px;height:40px;border-radius:13px}
+.shell.design-v2 .contact-card>button{padding:8px 10px;font-size:9px}
+.shell.design-v2 .contact-empty-state{min-height:150px;padding:18px}
+.shell.design-v2 .recent-calls-section{margin-top:18px}
+.shell.design-v2 .recent-call-row{min-height:59px;padding-inline:6px}
+.shell.design-v2 .recent-call-icon{width:35px;height:35px;border-radius:11px}
+.shell.design-v2 .settings-heading{min-height:77px;text-align:center}
+.shell.design-v2 .settings-heading .eyebrow,.shell.design-v2 .settings-heading p{display:none}
+.shell.design-v2 .settings-heading h1{font-size:24px}
+.shell.design-v2 .settings-heading-meta{justify-content:center;margin-top:6px}
+.shell.design-v2 .settings-heading-meta>span{font-size:8px}
+.shell.design-v2 .settings-heading-meta>b{display:none}
+.shell.design-v2 .settings-section{margin:10px 0;padding:14px;border-radius:16px}
+.shell.design-v2 .settings-title{gap:9px;margin-bottom:12px}
+.shell.design-v2 .settings-title>svg{width:32px;height:32px;padding:8px;border-radius:11px}
+.shell.design-v2 .settings-title b{font-size:11px}
+.shell.design-v2 .settings-title span{font-size:8px}
+.shell.design-v2 .settings-row{min-height:44px;gap:8px}
+.shell.design-v2 .settings-row span{max-width:72%;font-size:9px;line-height:1.35}
+.shell.design-v2 .settings-row strong{max-width:45%;font-size:8px}
+.shell.design-v2 .settings-note{font-size:8px}
+.shell.design-v2 .settings-avatar-preview,.shell.design-v2 .settings-avatar-large{width:62px;height:62px}
+.shell.design-v2 .settings-avatar-copy b{font-size:11px}
+.shell.design-v2 .settings-avatar-copy span{font-size:9px}
+.shell.design-v2 .settings-avatar-copy small{font-size:8px}
+.shell.design-v2 .settings-avatar-change{min-height:33px;padding-inline:9px;font-size:9px}
+.shell.design-v2 .profile-card-premium{margin:0 0 12px;padding:0 13px 14px!important}
+.shell.design-v2 .profile-cover{margin:0 -13px;height:91px}
+.shell.design-v2 .profile-identity{gap:10px;margin-top:-27px}
+.shell.design-v2 .profile-identity .profile-large{width:70px;height:70px}
+.shell.design-v2 .profile-identity-copy h2{font-size:16px}
+.shell.design-v2 .profile-identity-copy span{font-size:10px}
+.shell.design-v2 .profile-copy-id{width:33px;height:33px}
+.shell.design-v2 .profile-progress,.shell.design-v2 .gift-wallet,.shell.design-v2 .profile-edit{margin:10px 0}
+.shell.design-v2 .profile-edit .auth-field>span{font-size:9px}
+.shell.design-v2 .profile-edit .auth-input-wrap{min-height:42px}
+.shell.design-v2 .profile-edit input{font-size:11px}
+.shell.design-v2 .bottom-nav{gap:1px}
+.shell.design-v2 .bottom-nav button{flex:1 1 0;min-width:0}
+.shell.design-v2 .bottom-nav button svg{width:20px;height:20px}
+.shell.design-v2 .bottom-nav button span{font-size:8px}
+.shell.design-v2 .nav-unread-count{top:4px;left:calc(50% + 5px)}
+}
+@media(max-width:380px){.shell.design-v2 .contacts-quick-actions>button{padding:9px;gap:6px}.shell.design-v2 .contacts-quick-actions b{font-size:9px}.shell.design-v2 .bottom-nav button span{font-size:7px}.shell.design-v2 .bottom-nav button svg{width:18px;height:18px}}
+@media(prefers-reduced-motion:reduce){.shell.design-v2 .contacts-quick-actions>button,.shell.design-v2 .contact-card,.shell.design-v2 .recent-call-row,.shell.design-v2 .toggle-switch{transition:none!important}}
