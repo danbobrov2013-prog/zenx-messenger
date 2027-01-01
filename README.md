@@ -49,3 +49,21 @@ GitHub Actions runs on pushes to `main` and manual dispatches. Download the `ZEN
 3. Realtime direct messaging
 4. Groups, attachments and push notifications
 5. Release signing and production hardening
+
+
+## Web Push notifications
+
+ZENX now supports browser/PWA background notifications through the Web Push protocol.
+
+1. Generate one VAPID key pair and keep it stable:
+   \`npx --yes web-push@3.6.7 generate-vapid-keys --json\`
+2. Add the **public** key as the GitHub Actions repository variable \`VITE_VAPID_PUBLIC_KEY\`. For local builds, put the same value in \`.env.local\`.
+3. In Supabase Dashboard → Edge Functions → Secrets, set:
+   - \`VAPID_PUBLIC_KEY\` — the same public key.
+   - \`VAPID_PRIVATE_KEY\` — the private key; never put it in GitHub, frontend code, or a Vite variable.
+   - \`VAPID_SUBJECT\` — a real contact URI such as \`mailto:you@your-domain.example\`.
+4. The \`push_subscriptions\` and \`push_notification_deliveries\` tables are created by migration \`0025_web_push_subscriptions.sql\`. The \`send-push-notification\` Edge Function validates the sender and message membership before delivery.
+
+Push payloads contain a generic message notice and conversation ID only; message text and attachments are not sent in the push payload. Subscription records are protected by per-user RLS. Delivery de-duplication is server-only.
+
+**Platform note:** this implementation targets HTTPS browsers and installed PWAs that expose the Web Push API. Native Capacitor Android WebView push requires a separate FCM/Capacitor integration and is not claimed to work from this Web Push implementation.
