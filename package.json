@@ -1,7 +1,7 @@
 {
   "name": "zenx-messenger",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -20,7 +20,8 @@
     "lucide-react": "latest",
     "framer-motion": "latest",
     "@supabase/supabase-js": "latest",
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "@capacitor/push-notifications": "^7.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",
