@@ -66,4 +66,21 @@ ZENX now supports browser/PWA background notifications through the Web Push prot
 
 Push payloads contain a generic message notice and conversation ID only; message text and attachments are not sent in the push payload. Subscription records are protected by per-user RLS. Delivery de-duplication is server-only.
 
-**Platform note:** this implementation targets HTTPS browsers and installed PWAs that expose the Web Push API. Native Capacitor Android WebView push requires a separate FCM/Capacitor integration and is not claimed to work from this Web Push implementation.
+**Platform note:** this implementation targets HTTPS browsers and installed PWAs that expose the Web Push API. Native Android uses the separate optional FCM integration documented below.
+
+
+## Native Android FCM
+
+The Android build contains an optional Capacitor 7 Firebase Cloud Messaging integration. It remains disabled until a Firebase Android config is supplied to the build.
+
+1. Create a Firebase project, register an Android app with package ID \`com.zenx.messenger\`, enable Firebase Cloud Messaging, and download \`google-services.json\`.
+2. Base64-encode the file and save the result as the GitHub Actions repository **Secret** \`FIREBASE_GOOGLE_SERVICES_JSON_BASE64\`. The workflow validates the package ID and places the file into \`android/app/google-services.json\` only during the build.
+3. Add these secrets in Supabase Dashboard → Edge Functions → Secrets:
+   - \`FCM_PROJECT_ID\`
+   - \`FCM_CLIENT_EMAIL\`
+   - \`FCM_PRIVATE_KEY\`
+   Use the values from the Firebase service-account JSON. Keep the private key only in Supabase Secrets.
+4. Rebuild the APK. The Android Push switch then registers its FCM token in the RLS-protected \`device_push_tokens\` table. The Settings page lists registered devices and lets the account owner revoke a device.
+5. Migration \`0026_native_fcm_devices.sql\` creates the device registry and server-only delivery de-duplication table.
+
+The server sends generic notification text plus conversation/message IDs, not the message body. Native FCM is separate from Web Push and requires a Firebase project and service account before delivery can be enabled.
