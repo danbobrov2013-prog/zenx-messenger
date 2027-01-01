@@ -4,6 +4,7 @@ import App from './App';
 import './styles.css';
 import './visual-refresh.css';
 import './design-upgrade.css';
+import './design-upgrade-2.css';
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
