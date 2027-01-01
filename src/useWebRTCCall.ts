@@ -154,7 +154,8 @@ export function useWebRTCCall(
 
   const acceptCall = useCallback(async () => {
     const offerRow = pendingOfferRef.current;
-    if (!offerRow || !navigator.mediaDevices?.getUserMedia || busyRef.current) return;
+    if (!offerRow || busyRef.current) return;
+    if (!navigator.mediaDevices?.getUserMedia) { setErrorMessage('Браузер не предоставляет доступ к микрофону.'); setStatus('ended'); return; }
     setErrorMessage(null);
     busyRef.current = true;
     try {
@@ -254,7 +255,7 @@ export function useWebRTCCall(
         filter: `recipient_id=eq.${userId}`,
       }, payload => {
         const row = payload.new as SignalRow;
-        signalQueue = signalQueue.then(() => processSignal(row)).catch(error => { console.error('ZENX call signal:', error); setErrorMessage(describeCallError(error, videoEnabled)); stopMedia(); setStatus('ended'); });
+        signalQueue = signalQueue.then(() => processSignal(row)).catch(error => { console.error('ZENX call signal:', error); setErrorMessage(describeCallError(error, Boolean(localRef.current?.getVideoTracks().length))); stopMedia(); setStatus('ended'); });
       })
       .subscribe();
 
@@ -277,7 +278,7 @@ export function useWebRTCCall(
       stopMedia();
       setStatus('idle');
     };
-  }, [client, userId, conversationId, recipientId, stopMedia, videoEnabled]);
+  }, [client, userId, conversationId, recipientId, stopMedia]);
 
   const toggleMute = useCallback(() => {
     const track = localRef.current?.getAudioTracks()[0];
