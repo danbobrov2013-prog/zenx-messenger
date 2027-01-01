@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward, RotateCcw, Pause, Play, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Search, Plus, Send, LogOut, Users, MessageCircle, Settings, ArrowLeft, ShieldCheck, LoaderCircle, Eye, EyeOff, Mail, LockKeyhole, UserRound, ArrowRight, Palette, UserCircle, Moon, Sun, Sparkles, Check, Bell, Lock, ChevronRight, Gift, Pencil, Trash2, X, Paperclip, Mic, Video, Phone, PhoneOff, StopCircle, Camera, MicOff, VideoOff, Bookmark, BookmarkCheck, BookmarkX, Pin, PinOff, Archive, ArchiveRestore, SlidersHorizontal, Info, Reply, SmilePlus, Copy, Forward, RotateCcw, Pause, Play, Volume2, VolumeX, Zap, Smartphone } from 'lucide-react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { MediaMessage, MEDIA_PREFIX, parseMediaBody } from './MediaMessage';
 import { useWebRTCCall } from './useWebRTCCall';
+import { addNativePushActionListener, isNativeAndroidPlatform, isNativePushBuildConfigured, registerNativePush, unregisterNativePush } from './nativePush';
 
 type Profile = { id: string; username: string; display_name: string; avatar_url: string | null; bio: string | null };
 type Message = { id: number; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to_message_id?: number | null; forwarded_from_name?: string | null };
@@ -22,6 +23,7 @@ type GiftItem = { code: string; title: string; emoji: string; price: number };
 type GiftRarityKey = 'common' | 'rare' | 'epic' | 'legendary';
 const getGiftRarity = (item: GiftItem): {key: GiftRarityKey; label: string; rank: number} => item.price <= 10 ? {key:'common',label:'ОБЫЧНЫЙ',rank:1} : item.price <= 20 ? {key:'rare',label:'РЕДКИЙ',rank:2} : item.price <= 35 ? {key:'epic',label:'ЭПИЧЕСКИЙ',rank:3} : {key:'legendary',label:'ЛЕГЕНДАРНЫЙ',rank:4};
 type GiftInventoryItem = { gift_code: string; quantity: number };
+type PushDevice = { id: string; platform: 'android'; device_name: string; token: string; created_at: string; updated_at: string };
 type GiftMessagePayload = { gift_code: string; gift_title: string; note?: string | null; gift_id?: string };
 const parseGiftMessage = (body: string): GiftMessagePayload | null => {
   if (!body.startsWith('ZENX_GIFT:')) return null;
@@ -225,6 +227,8 @@ export default function App() {
   const [profileStatus, setProfileStatus] = useState(() => localStorage.getItem('zenx-profile-status') || 'На связи');
   const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem('zenx-notifications') === 'on');
   const [pushSubscriptionActive, setPushSubscriptionActive] = useState(false);
+  const [pushDevices, setPushDevices] = useState<PushDevice[]>([]);
+  const [pushDeviceBusyId, setPushDeviceBusyId] = useState<string | null>(null);
   const [enterToSend, setEnterToSend] = useState(() => localStorage.getItem('zenx-enter-to-send') !== 'off');
   const [showMessagePreviews, setShowMessagePreviews] = useState(() => localStorage.getItem('zenx-message-previews') !== 'off');
   const [showOnlineStatus, setShowOnlineStatus] = useState(() => localStorage.getItem('zenx-online-status') !== 'off');
@@ -729,6 +733,27 @@ export default function App() {
       return;
     }
 
+    if (isNativeAndroidPlatform()) {
+      try {
+        if (notificationsEnabled) {
+          await unregisterNativePush(client, userId);
+          localStorage.setItem('zenx-notifications', 'off');
+          setNotificationsEnabled(false);
+          setPushSubscriptionActive(false);
+          setNotice('Push-уведомления отключены на этом Android-устройстве.');
+        } else {
+          await registerNativePush(client, userId, true);
+          localStorage.setItem('zenx-notifications', 'on');
+          setNotificationsEnabled(true);
+          setPushSubscriptionActive(true);
+          setNotice('Android-устройство зарегистрировано для Push-уведомлений.');
+        }
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'Не удалось настроить FCM на Android.');
+      }
+      return;
+    }
+
     if (notificationsEnabled) {
       try {
         const registration = 'serviceWorker' in navigator
@@ -1033,6 +1058,7 @@ export default function App() {
     const client = supabase;
     const userId = session?.user.id;
     if (
+      isNativeAndroidPlatform() ||
       !notificationsEnabled ||
       !client ||
       !userId ||
@@ -1066,6 +1092,64 @@ export default function App() {
     return () => { alive = false; };
   }, [notificationsEnabled, session?.user.id]);
 
+
+  useEffect(() => {
+    let alive = true;
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId) {
+      setPushDevices([]);
+      return () => { alive = false; };
+    }
+
+    void client.from('device_push_tokens')
+      .select('id,platform,device_name,token,created_at,updated_at')
+      .order('updated_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) {
+          console.warn('ZENX device registry load failed:', error.message);
+          return;
+        }
+        setPushDevices((data ?? []) as PushDevice[]);
+      });
+
+    return () => { alive = false; };
+  }, [session?.user.id, notificationsEnabled, pushSubscriptionActive]);
+
+  useEffect(() => {
+    if (!isNativeAndroidPlatform()) return;
+    let alive = true;
+    let listener: Awaited<ReturnType<typeof addNativePushActionListener>> = null;
+    void addNativePushActionListener(conversationId => {
+      if (!alive) return;
+      setActiveId(conversationId);
+      setActiveTab('chats');
+      setMobileChat(true);
+      setNotice('');
+      window.setTimeout(() => { void loadChats(); }, 0);
+    }).then(handle => {
+      listener = handle;
+    }).catch(error => console.warn('ZENX native push listener failed:', error));
+    return () => {
+      alive = false;
+      void listener?.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!notificationsEnabled || !client || !userId || !isNativeAndroidPlatform()) return;
+    let alive = true;
+    void registerNativePush(client, userId, false).then(() => {
+      if (alive) setPushSubscriptionActive(true);
+    }).catch(error => {
+      console.warn('ZENX native FCM token sync failed:', error);
+      if (alive) setPushSubscriptionActive(false);
+    });
+    return () => { alive = false; };
+  }, [notificationsEnabled, session?.user.id]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -1662,6 +1746,10 @@ export default function App() {
   async function signOut() {
     const client = supabase;
     const userId = session?.user.id;
+    if (client && userId && isNativeAndroidPlatform()) {
+      try { await unregisterNativePush(client, userId); }
+      catch (error) { console.warn('ZENX native FCM cleanup failed during sign-out:', error); }
+    }
     if (client && userId && 'serviceWorker' in navigator) {
       try {
         const registration = await navigator.serviceWorker.getRegistration();
@@ -1682,6 +1770,33 @@ export default function App() {
     setNotificationsEnabled(false);
     setPushSubscriptionActive(false);
     if (client) await client.auth.signOut();
+  }
+
+  async function revokePushDevice(device: PushDevice) {
+    if (!supabase || !session?.user.id || pushDeviceBusyId) return;
+    setPushDeviceBusyId(device.id);
+    try {
+      const { error } = await supabase.from('device_push_tokens')
+        .delete()
+        .eq('id', device.id)
+        .eq('user_id', session.user.id);
+      if (error) throw error;
+
+      if (localStorage.getItem('zenx-fcm-token') === device.token) {
+        try { await unregisterNativePush(supabase, session.user.id); }
+        catch (error) { console.warn('ZENX local FCM unregistration failed:', error); }
+        localStorage.setItem('zenx-notifications', 'off');
+        setNotificationsEnabled(false);
+        setPushSubscriptionActive(false);
+      }
+
+      setPushDevices(existing => existing.filter(item => item.id !== device.id));
+      setNotice('Доступ выбранного устройства отозван.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Не удалось отозвать устройство.');
+    } finally {
+      setPushDeviceBusyId(null);
+    }
   }
 
   async function signOutOtherSessions() {
@@ -3059,7 +3174,7 @@ export default function App() {
         {!recentCalls.length && <div className="recent-calls-empty">Здесь появятся входящие и исходящие звонки.</div>}
       </section>
     </main> : activeTab === 'settings' ? <main className="tab-screen settings-screen">
-      <header className="tab-heading settings-heading"><div className="eyebrow"><SlidersHorizontal size={12}/> ZENX CONTROL CENTER</div><h1>Настройки</h1><p>Внешний вид, поведение чатов и приватность.</p><div className="settings-heading-meta"><span><span className="pulse"/> Параметры сохраняются на этом устройстве</span><b>ZENX 2.0</b></div></header>
+      <header className="tab-heading settings-heading"><div className="eyebrow"><SlidersHorizontal size={12}/> ZENX CONTROL CENTER</div><h1>Настройки</h1><p>Внешний вид, поведение чатов и приватность.</p><div className="settings-heading-meta"><span><span className="pulse"/> Параметры сохраняются на этом устройстве</span><b>ZENX 2.1</b></div></header>
       <section className="settings-section settings-account-card"><div className="settings-title"><UserRound size={18}/><div><b>Аккаунт и аватар</b><span>Фото, которое видят собеседники</span></div></div><div className="settings-avatar-row"><button type="button" className="settings-avatar-preview" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy} aria-label="Изменить фотографию профиля"><UserAvatar className="settings-avatar-large" name={profile?.display_name ?? session.user.email ?? 'Z'} avatarUrl={currentAvatarUrl}/><span className="settings-avatar-camera"><Camera size={14}/></span></button><div className="settings-avatar-copy"><b>{profile?.display_name ?? 'Профиль ZENX'}</b><span>@{profile?.username ?? 'загрузка'}</span><small>{avatarBusy ? 'Загружаю фотографию…' : currentAvatarUrl ? 'Эта фотография показывается в чатах и контактах' : 'Пока используются инициалы'}</small></div><button type="button" className="settings-avatar-change" onClick={() => avatarInputRef.current?.click()} disabled={avatarBusy}>{avatarBusy ? 'Загрузка…' : currentAvatarUrl ? 'Заменить' : 'Добавить фото'}</button></div></section>
       <section className="settings-section"><div className="settings-title"><Palette size={18}/><div><b>Внешний вид</b><span>Тема и читаемость сообщений</span></div></div><div className="theme-grid">
         <button className={`theme-card glass-preview ${theme === 'glass' ? 'active' : ''}`} onClick={() => setTheme('glass')}><span className="theme-swatch"><i/><i/><i/></span><b>Liquid Glass</b><small>Полупрозрачный интерфейс</small>{theme === 'glass' && <Check size={16}/>}</button>
@@ -3070,8 +3185,9 @@ export default function App() {
       <section className="settings-section"><div className="settings-title"><Bell size={18}/><div><b>Push-уведомления и звук</b><span>Фоновая доставка через Service Worker</span></div></div><div className="settings-row"><span><Bell size={15}/> Push на этом устройстве</span><button type="button" className={`toggle-switch ${notificationsEnabled ? 'on' : ''}`} role="switch" aria-checked={notificationsEnabled} onClick={() => void toggleNotifications()}><i/></button></div><div className="settings-row"><span><Sparkles size={15}/> Звуки интерфейса</span><button type="button" className={`toggle-switch ${soundEnabled ? 'on' : ''}`} role="switch" aria-checked={soundEnabled} onClick={toggleSound}><i/></button></div><div className="settings-row settings-permission-row"><span>Разрешение браузера</span><strong>{typeof Notification === 'undefined' ? 'Недоступно' : Notification.permission === 'granted' ? 'Разрешено' : Notification.permission === 'denied' ? 'Запрещено' : 'Не запрашивалось'}</strong></div><div className="settings-row settings-permission-row"><span>Подписка устройства</span><strong>{pushSubscriptionActive ? 'Подписка сохранена' : notificationsEnabled ? 'Проверяем подписку' : 'Не подключена'}</strong></div><p className="settings-note">{pushSubscriptionActive ? 'Подписка устройства сохранена. Для фактической доставки серверу нужны VAPID-секреты в Supabase. Тексты сообщений в Push не передаются.' : VAPID_PUBLIC_KEY ? 'Подключи Push переключателем выше. Нужны поддержка Web Push и разрешение браузера.' : 'Для создания подписки добавь VITE_VAPID_PUBLIC_KEY в переменные сборки; приватные VAPID-ключи хранятся только в Supabase.'}</p></section>
       <section className="settings-section"><div className="settings-title"><MessageCircle size={18}/><div><b>Поведение чатов</b><span>Отправка и отображение сообщений</span></div></div><div className="settings-row"><span>Отправлять сообщение клавишей Enter</span><button type="button" className={`toggle-switch ${enterToSend ? 'on' : ''}`} role="switch" aria-checked={enterToSend} onClick={toggleEnterToSend}><i/></button></div><div className="settings-row"><span>Показывать текст последних сообщений</span><button type="button" className={`toggle-switch ${showMessagePreviews ? 'on' : ''}`} role="switch" aria-checked={showMessagePreviews} onClick={toggleMessagePreviews}><i/></button></div><div className="settings-row"><span>Показывать время сообщений</span><button type="button" className={`toggle-switch ${showTimestamps ? 'on' : ''}`} role="switch" aria-checked={showTimestamps} onClick={toggleTimestamps}><i/></button></div></section>
       <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Приватность и статус</b><span>Что видят другие участники</span></div></div><div className="settings-row"><span>Показывать другим, что ты в сети</span><button type="button" className={`toggle-switch ${showOnlineStatus ? 'on' : ''}`} role="switch" aria-checked={showOnlineStatus} onClick={toggleOnlineStatus}><i/></button></div><div className="settings-row"><span>Показывать чужой статус «Печатает…»</span><button type="button" className={`toggle-switch ${showTypingStatus ? 'on' : ''}`} role="switch" aria-checked={showTypingStatus} onClick={toggleTypingStatus}><i/></button></div><div className="settings-row"><span>Отправлять свой статус набора</span><button type="button" className={`toggle-switch ${shareTypingStatus ? 'on' : ''}`} role="switch" aria-checked={shareTypingStatus} onClick={toggleShareTypingStatus}><i/></button></div><div className="settings-note">Настройки независимы: скрыв свой онлайн или набор текста, ты всё равно можешь видеть статусы собеседников.</div></section>
+      <section className="settings-section"><div className="settings-title"><Smartphone size={18}/><div><b>Устройства с Push-доступом</b><span>Управляй Android-устройствами, связанными с аккаунтом</span></div></div>{pushDevices.length ? pushDevices.map(device => <div className="settings-row push-device-row" key={device.id}><span><Smartphone size={15}/><span><b>{device.device_name}</b><small>{device.platform.toUpperCase()} · {new Date(device.updated_at).toLocaleDateString('ru-RU')}</small></span></span><button type="button" className="settings-session-button" onClick={() => void revokePushDevice(device)} disabled={pushDeviceBusyId === device.id}>{pushDeviceBusyId === device.id ? 'Отзываю…' : localStorage.getItem('zenx-fcm-token') === device.token ? 'Это устройство · Отключить' : 'Отозвать'}</button></div>) : <p className="settings-note">Здесь появятся Android-устройства после подключения Firebase Cloud Messaging.</p>}</section>
       <section className="settings-section"><div className="settings-title"><ShieldCheck size={18}/><div><b>Безопасность аккаунта</b><span>Управление доступом к текущей учётной записи</span></div></div><div className="settings-row"><span>Текущий аккаунт</span><strong>{session.user.email}</strong></div><button type="button" className="settings-session-button" onClick={() => void signOutOtherSessions()} disabled={sessionActionBusy}>{sessionActionBusy ? <><LoaderCircle size={15} className="spin"/> Завершаю сеансы…</> : <><ShieldCheck size={15}/> Завершить остальные сеансы</>}</button><p className="settings-note">Текущий телефон останется подключённым. Остальные активные сеансы аккаунта будут завершены через Supabase Auth.</p></section>
-      <section className="settings-section"><div className="settings-title"><SlidersHorizontal size={18}/><div><b>Комфорт и доступность</b><span>Подстрой приложение под устройство</span></div></div><div className="settings-row"><span><Moon size={15}/> Уменьшить анимации</span><button type="button" className={`toggle-switch ${reducedMotion ? 'on' : ''}`} role="switch" aria-checked={reducedMotion} onClick={toggleReducedMotion}><i/></button></div><div className="settings-row"><span><MessageCircle size={15}/> Компактный список чатов</span><button type="button" className={`toggle-switch ${compactMode ? 'on' : ''}`} role="switch" aria-checked={compactMode} onClick={toggleCompactMode}><i/></button></div><div className="settings-row"><span><Lock size={15}/> Синхронизация сообщений</span><strong>Supabase Realtime</strong></div><div className="settings-row"><span><Info size={15}/> Версия приложения</span><strong>2.0.0</strong></div><button type="button" className="settings-reset-button" onClick={resetPreferences}>Сбросить настройки приложения</button></section>
+      <section className="settings-section"><div className="settings-title"><SlidersHorizontal size={18}/><div><b>Комфорт и доступность</b><span>Подстрой приложение под устройство</span></div></div><div className="settings-row"><span><Moon size={15}/> Уменьшить анимации</span><button type="button" className={`toggle-switch ${reducedMotion ? 'on' : ''}`} role="switch" aria-checked={reducedMotion} onClick={toggleReducedMotion}><i/></button></div><div className="settings-row"><span><MessageCircle size={15}/> Компактный список чатов</span><button type="button" className={`toggle-switch ${compactMode ? 'on' : ''}`} role="switch" aria-checked={compactMode} onClick={toggleCompactMode}><i/></button></div><div className="settings-row"><span><Lock size={15}/> Синхронизация сообщений</span><strong>Supabase Realtime</strong></div><div className="settings-row"><span><Info size={15}/> Версия приложения</span><strong>2.1.0</strong></div><button type="button" className="settings-reset-button" onClick={resetPreferences}>Сбросить настройки приложения</button></section>
     </main> : activeTab === 'gifts' ? <motion.main className="tab-screen gifts-screen" initial={reducedMotion ? false : {opacity:0,y:18,scale:.99}} animate={{opacity:1,y:0,scale:1}} transition={{duration:.38,ease:[.22,1,.36,1]}}>
       <header className="tab-heading gifts-heading"><div className="eyebrow"><Sparkles size={13}/> ZENX COLLECTIBLES</div><h1>Подарунки</h1><p>Колекційні 3D-предмети, якими можна ділитися в чатах.</p></header>
       <section className="gift-hub-hero"><div><span className="gift-hub-kicker">ТВІЙ БАЛАНС</span><strong>{walletCoins ?? '—'} <small>ZENX Coins</small></strong><p>Монети використовуються для придбання подарунків.</p></div><div className="gift-coin-orb">✦</div></section>
